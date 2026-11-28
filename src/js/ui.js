@@ -701,9 +701,9 @@ function selectedTasksListId(tasks, selectedIds) {
     ? selected[0].listId : null;
 }
 
-function renderSelectedListOptions(lists, currentListId) {
-  els.selectedListOptions.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption), createListDropdownCreator("selection"));
-  for (const option of els.selectedListOptions.querySelectorAll("[data-list-id]")) {
+function renderSelectedListOptions(lists, currentListId, container = els.selectedListOptions) {
+  container.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption), createListDropdownCreator("selection"));
+  for (const option of container.querySelectorAll("[data-list-id]")) {
     const selected = option.dataset.listId === currentListId;
     option.classList.toggle("is-selected", selected);
     option.setAttribute("aria-selected", String(selected));

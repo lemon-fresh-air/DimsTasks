@@ -17,6 +17,9 @@ const upcoming = {
   feed: document.querySelector("#upcoming-feed"), month: document.querySelector("#upcoming-month"),
   backdrop: document.querySelector("#upcoming-calendar-backdrop"), grid: document.querySelector("#upcoming-calendar-grid")
 };
+const upcomingMove = document.querySelector("#upcoming-selection-move");
+const upcomingListOptions = document.querySelector("#upcoming-list-options");
+const upcomingMore = document.querySelector("#upcoming-more");
 const upcomingMonthFormatter = new Intl.DateTimeFormat("uk-UA", { month: "long", year: "numeric" });
 const upcomingDayFormatter = new Intl.DateTimeFormat("uk-UA", { weekday: "long", day: "numeric", month: "long" });
 const upcomingDateLabel = new Intl.DateTimeFormat("uk-UA", { day: "numeric", month: "long" });
@@ -34,8 +37,8 @@ function renderUpcomingSelection() {
   els.shell.classList.toggle("selection-active", selectedTaskIds.size > 0);
   document.querySelector("#upcoming-selection-count").textContent = selectedTaskIds.size ? `Вибрано: ${selectedTaskIds.size}` : "Виберіть завдання";
   document.querySelector("#upcoming-selection-date").hidden = !selectedTaskIds.size;
+  upcomingMove.hidden = !selectedTaskIds.size;
   document.querySelector("#upcoming-selection-delete").hidden = !selectedTaskIds.size;
-  document.querySelector("#upcoming-selection-close").hidden = !selectedTaskIds.size;
   for (const row of upcoming.feed.querySelectorAll(".swipe-row")) {
     const selected = selectedTaskIds.has(row.dataset.id);
     row.classList.toggle("selected", selected);
@@ -65,6 +68,13 @@ function closeUpcomingMenu({ restoreFocus = false } = {}) {
   menu.hidden = true;
   document.querySelector("#upcoming-more").setAttribute("aria-expanded", "false");
   if (restoreFocus) document.querySelector("#upcoming-more").focus();
+}
+function closeUpcomingListDropdown({ restoreFocus = false } = {}) {
+  if (upcomingListOptions.hidden) return;
+  resetListDropdownKeyboard(upcomingListOptions);
+  upcomingListOptions.hidden = true;
+  upcomingMove.setAttribute("aria-expanded", "false");
+  if (restoreFocus) upcomingMore.focus({ preventScroll: true });
 }
 function renderUpcomingWeek(previousDate = null) {
   const selectedWeek = localDateValue(calendarWeekStart(dateFromValue(upcomingDate)));
@@ -164,8 +174,9 @@ function renderUpcomingFeed() {
   upcoming.feed.replaceChildren();
   upcomingStart = null;
   const restore = upcomingScrollRestore;
-  appendUpcomingDays(upcomingAdvance(restore?.date || upcomingDate, -21), 42);
-  const day = upcoming.feed.querySelector(`[data-date="${restore?.date || upcomingDate}"]`);
+  const anchorDate = restore?.date || upcomingDate;
+  appendUpcomingDays(upcomingAdvance(anchorDate, -21), 42);
+  const day = upcoming.feed.querySelector(`[data-date="${anchorDate}"]`);
   upcoming.feed.scrollTop = day.offsetTop - upcoming.feed.offsetTop - (restore?.offset || 0);
   upcomingScrollRestore = null;
 }
@@ -213,6 +224,7 @@ function closeUpcoming() {
   els.shell.classList.remove("upcoming-mode");
   upcoming.screen.hidden = true;
   closeUpcomingMenu();
+  closeUpcomingListDropdown();
   closeUpcomingCalendar();
 }
 function renderUpcomingCalendar() {
@@ -372,24 +384,49 @@ upcoming.feed.addEventListener("keydown", event => {
     clearUpcomingSelection();
   }
 });
-document.querySelector("#upcoming-more").addEventListener("click", () => {
+upcomingMore.addEventListener("click", () => {
+  closeUpcomingListDropdown();
   const menu = document.querySelector("#upcoming-selection");
   menu.hidden = !menu.hidden;
   document.querySelector("#upcoming-more").setAttribute("aria-expanded", String(!menu.hidden));
   if (!menu.hidden) menu.querySelector("button:not([hidden])")?.focus();
 });
 document.addEventListener("click", event => {
-  if (!event.target.closest(".upcoming-heading-actions")) closeUpcomingMenu();
+  if (!event.target.closest(".upcoming-heading-actions")) {
+    closeUpcomingMenu();
+    closeUpcomingListDropdown();
+  }
 });
 document.querySelector("#upcoming-selection").addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); closeUpcomingMenu({ restoreFocus: true }); }
 });
-document.querySelector("#upcoming-selection-close").addEventListener("click", clearUpcomingSelection);
 document.querySelector("#upcoming-selection-all").addEventListener("click", () => {
   const ids = [...upcoming.feed.querySelectorAll(".swipe-row")].map(row => row.dataset.id);
   selectedTaskIds = ids.every(id => selectedTaskIds.has(id)) ? new Set() : new Set(ids);
   renderUpcomingSelection();
   closeUpcomingMenu({ restoreFocus: true });
+});
+upcomingMove.addEventListener("click", () => {
+  if (!selectedTaskIds.size) return;
+  closeUpcomingMenu();
+  renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds), upcomingListOptions);
+  upcomingListOptions.hidden = false;
+  upcomingMove.setAttribute("aria-expanded", "true");
+  positionListDropdownForKeyboard(upcomingListOptions);
+  upcomingListOptions.querySelector(".list-dropdown-search")?.focus({ preventScroll: true });
+});
+upcomingListOptions.addEventListener("click", event => {
+  if (handleDropdownListCreation(event, upcomingListOptions)) return;
+  const option = event.target.closest("[data-list-id]");
+  if (option) moveSelectedTasksToList(option.dataset.listId);
+});
+upcomingListOptions.addEventListener("keydown", event => {
+  if (handleDropdownListCreationKeydown(event, upcomingListOptions)) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeUpcomingListDropdown({ restoreFocus: true });
+  }
 });
 document.querySelector("#upcoming-selection-date").addEventListener("click", () => { closeUpcomingMenu(); openSelectedTaskDatePicker(); });
 document.querySelector("#upcoming-selection-delete").addEventListener("click", async () => {

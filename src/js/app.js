@@ -322,7 +322,7 @@ async function animateBulkDateChange(selectedIds, previousPositions) {
   await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
 }
 
-async function refresh({ animateTaskReflow: shouldAnimateTaskReflow = false, diagnosticOp = null, diagnosticTask = null } = {}) {
+async function refresh({ animateTaskReflow: shouldAnimateTaskReflow = false, diagnosticOp = null, diagnosticTask = null, deferUpcomingRender = false } = {}) {
   const previousPositions = shouldAnimateTaskReflow ? captureTaskPositions() : null;
   tasks = (await taskDb.all()).sort(compareTasks);
   await syncTodayLayout();
@@ -333,7 +333,7 @@ async function refresh({ animateTaskReflow: shouldAnimateTaskReflow = false, dia
   renderProjects();
   renderCompletedTasks();
   if (globalSearch.dialog.open && !globalSearch.busy) updateGlobalSearch();
-  if (!upcoming.screen.hidden) { renderUpcomingWeek(); renderUpcomingFeed(); }
+  if (!deferUpcomingRender && !upcoming.screen.hidden) { renderUpcomingWeek(); renderUpcomingFeed(); }
   if (previousPositions) animateTaskReflow(previousPositions);
 }
 
@@ -1565,11 +1565,16 @@ async function moveSelectedTasksToList(listId) {
   const shiftedById = new Map(shiftedTasks.map(task => [task.id, task]));
   const previousPositions = captureTaskPositions();
   closeSelectedListDropdown();
+  closeUpcomingListDropdown({ restoreFocus: true });
   try {
     await diagnostics.bind(diagnosticOp, taskDb.putMany)([...movedTasks, ...shiftedTasks]);
     await rememberProjectLists(movedTasks, listId, diagnosticOp);
     tasks = tasks.map(task => movedById.get(task.id) || shiftedById.get(task.id) || task).sort(compareTasks);
     selectedTaskIds = new Set();
+    if (!upcoming.screen.hidden) {
+      rememberUpcomingFeedScroll();
+      renderUpcomingFeed();
+    }
     const rendered = await animateSelectedTasksToList(selectedIds, previousPositions, diagnosticOp);
     diagnostics.capture("view.observed", diagnosticOp, { list: activeListId, count: rendered.length });
     for (const item of selected.slice(0, 4)) diagnostics.capture("move.visibility", diagnosticOp,
@@ -1664,7 +1669,7 @@ function handleDropdownListCreationKeydown(event, container) {
   return false;
 }
 
-async function addTask() {
+async function addTask({ deferUpcomingRender = false } = {}) {
   const diagnosticOp = diagnostics.start("task.create");
   if (!ensureCurrentDay()) return false;
   const title = els.input.value.trim();
@@ -1688,7 +1693,7 @@ async function addTask() {
     updates.set(item.id, { ...updates.get(item.id), position: item.position });
   diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, project: task.projectId });
   await diagnostics.bind(diagnosticOp, taskDb.putMany)([task, ...updates.values()]);
-  await refresh({ diagnosticOp, diagnosticTask: task.id });
+  await refresh({ diagnosticOp, diagnosticTask: task.id, deferUpcomingRender });
   if (isDayList(els.editor.dataset.originListId)) {
     todayDefaultListId = task.listId;
     try { await diagnostics.bind(diagnosticOp, settingsDb.setTodayListId)(task.listId); } catch (_error) { diagnostics.error(diagnosticOp, _error);
@@ -1961,10 +1966,18 @@ async function saveAndLeaveTaskEditor({ allowEmptyNew = false } = {}) {
     hideTaskEditor();
     return;
   }
-  const saved = editing ? await saveOpenTask() : await addTask();
+  const returnToUpcoming = !editing && els.editor.dataset.originListId === "upcoming" && !upcoming.screen.hidden;
+  const dueDate = returnToUpcoming ? els.date.value : "";
+  const saved = editing ? await saveOpenTask() : await addTask({ deferUpcomingRender: returnToUpcoming });
   if (!saved) { els.input.focus(); return; }
   els.editor.dataset.taskId = "";
   hideTaskEditor();
+  if (returnToUpcoming) {
+    if (dueDate) upcomingDate = dueDate;
+    else rememberUpcomingFeedScroll();
+    renderUpcomingWeek();
+    renderUpcomingFeed();
+  }
   toast(editing ? "Зміни збережено" : "Завдання додано");
 }
 

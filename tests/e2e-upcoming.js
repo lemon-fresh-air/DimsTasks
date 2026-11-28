@@ -158,6 +158,22 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(await page.evaluate(async id => (await taskDb.all()).some(task => task.id === id), deleteId), true);
     await page.locator("#nav-inbox").click();
     await page.locator("#task-list .task-text", { hasText: "Перевірка Скоро" }).waitFor();
+    await page.locator("#nav-upcoming").click();
+    const addedDate = await page.evaluate(() => upcomingAdvance(upcomingDate, 60));
+    await page.locator("#add-task-btn").click();
+    await page.locator("#task-title").fill("Завдання на віддалену дату");
+    await page.locator("#task-date").evaluate((input, date) => { input.value = date; }, addedDate);
+    await page.locator("#task-form").evaluate(form => form.requestSubmit());
+    await page.locator("#task-editor").waitFor({ state: "hidden" });
+    await page.waitForFunction(date => {
+      const feed = document.querySelector("#upcoming-feed");
+      const day = feed.querySelector(`[data-date="${date}"]`);
+      return day && Math.abs(day.getBoundingClientRect().top - feed.getBoundingClientRect().top) < 24
+        && day.textContent.includes("Завдання на віддалену дату");
+    }, addedDate);
+    await page.locator(`#upcoming-week [data-date="${addedDate}"].has-tasks[aria-pressed="true"]`).waitFor();
+    assert.equal(await page.evaluate(async () => (await taskDb.all())
+      .find(task => task.title === "Завдання на віддалену дату")?.dueDate), addedDate);
     assert.deepEqual(errors, []);
     console.log("Upcoming scenario passed");
   } finally { await browser.close(); }
