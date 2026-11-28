@@ -213,7 +213,8 @@ function openUpcoming() {
   upcoming.screen.hidden = false;
   els.mainMenuOpen.dataset.currentPrimaryNav = "upcoming";
   setActivePrimaryNav("upcoming");
-  selectUpcomingDate(upcomingDate, { animate: false });
+  renderUpcomingWeek();
+  renderUpcomingFeed();
 }
 function closeUpcoming() {
   if (upcoming.screen.hidden) return;
