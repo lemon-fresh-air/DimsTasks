@@ -6,12 +6,29 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "src", "js", "model.js"), "utf8");
 const context = vm.createContext({ crypto: { randomUUID: () => "generated" }, INBOX_LIST_ID: "inbox" });
-vm.runInContext(`${source}\nthis.model = { isValidTodayLayoutShape, normalizeTodayGroups, createTodayGroup, assignTodayGroupTasks, removeTodayGroupTasks, ungroupTodayGroup, setTodayGroupCollapsed, setTodayGroupTitle, recolorTodayGroup, moveTodayOuterItem, reorderTodayOuterTaskBlock, shiftTodayGroupTask, reorderTodayGroupTaskBlock, carryTodayProjectGroup };`, context);
+vm.runInContext(`${source}\nthis.model = { isValidTodayLayoutShape, normalizeTodayGroups, createTodayGroup, assignTodayGroupTasks, removeTodayGroupTasks, ungroupTodayGroup, setTodayGroupCollapsed, setTodayGroupTitle, recolorTodayGroup, moveTodayOuterItem, reorderTodayOuterTaskBlock, shiftTodayGroupTask, reorderTodayGroupTaskBlock, moveDayPlanTaskBlock, carryTodayProjectGroup };`, context);
 const m = context.model;
 const date = "2026-10-23";
 const tasks = ["a", "b", "c", "d", "e"].map((id, i) => ({ id, todayPosition: i, createdAt: `2026-10-23T0${i}:00:00Z` }));
 const plain = value => JSON.parse(JSON.stringify(value));
 const ids = layout => Array.from(layout.items, item => `${item.type}:${item.id}`);
+
+test("drag moves a mixed selection in screen order and keeps the target collapsed", () => {
+  const plan = { date, groups: [
+    { id: "blue", color: "#3A7BD5", title: null, collapsed: false, taskIds: ["b", "c"] },
+    { id: "orange", color: "#E05A3A", title: null, collapsed: true, taskIds: ["d", "e"] }
+  ], items: [{ type: "task", id: "a" }, { type: "group", id: "blue" }, { type: "group", id: "orange" }] };
+  const moved = m.moveDayPlanTaskBlock(plan, tasks, date, ["c", "a", "b"], "orange", "task", "e");
+  assert.deepEqual(ids(moved), ["group:orange"]);
+  assert.deepEqual(plain(moved.groups[0].taskIds), ["d", "a", "b", "c", "e"]);
+  assert.equal(moved.groups[0].collapsed, true);
+  const outside = m.moveDayPlanTaskBlock(moved, tasks, date, ["b", "d"], null, "group", "orange");
+  assert.deepEqual(ids(outside), ["task:d", "task:b", "group:orange"]);
+  assert.deepEqual(plain(outside.groups[0].taskIds), ["a", "c", "e"]);
+  const flat = m.moveDayPlanTaskBlock(outside, tasks, date, ["a", "c", "e"], null, "task", null);
+  assert.deepEqual(ids(flat), ["task:d", "task:b", "task:a", "task:c", "task:e"]);
+  assert.equal(flat.groups.length, 0);
+});
 
 test("the next project step inherits its predecessor's Today group only when visible today", () => {
   const steps = ["first", "second", "third"].map((id, projectPosition) => ({

@@ -243,7 +243,7 @@ function animateRows(previous, dragContainer) {
   }
 }
 
-function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAddToday = () => true, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds, onReorder, requireSelectionForDrag = false, canDragRow = () => true, sectionDragEnabled = () => false, swipeOnly = false }) {
+function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAddToday = () => true, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds, onReorder, requireSelectionForDrag = false, canDragRow = () => true, sectionDragEnabled = () => false, dayGroupDragEnabled = () => false, swipeOnly = false }) {
   let gesture = null;
   const maxReveal = 112;
   const deleteThreshold = 72;
@@ -307,7 +307,8 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
     if (!gesture.row || !gesture.dragContainer || !canDragRow(gesture.row)) return;
     const selectedIds = getSelectedIds();
     const sectionDrag = sectionDragEnabled();
-    const rows = sectionDrag
+    const dayGroupDrag = dayGroupDragEnabled();
+    const rows = sectionDrag || dayGroupDrag
       ? [...container.querySelectorAll(".swipe-row[data-id]")].filter(row => selectedIds.has(row.dataset.id) && canDragRow(row) && row.getClientRects().length)
       : [...gesture.dragContainer.children].filter(row => selectedIds.has(row.dataset.id) && canDragRow(row));
     if (!rows.length) return;
@@ -330,12 +331,12 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
     }
     document.body.append(preview);
     gesture = {
-      ...gesture, dragging: true, sectionDrag, selectedIds, rows, placeholder, preview, moved: false, lastBeforeType: null, lastBeforeId: null,
+      ...gesture, dragging: true, sectionDrag, dayGroupDrag, selectedIds, rows, placeholder, preview, moved: false, lastBeforeType: null, lastBeforeId: null,
       offsetX: event.clientX - sourceRect.left, offsetY: event.clientY - sourceRect.top,
       currentX: sourceRect.left, currentY: sourceRect.top, targetX: sourceRect.left, targetY: sourceRect.top
     };
     gesture.dragContainer.classList.add("dragging");
-    if (sectionDrag) container.classList.add("dragging");
+    if (sectionDrag || dayGroupDrag) container.classList.add("dragging");
     positionPreview(event.clientX, event.clientY);
     gesture.followFrame = requestAnimationFrame(renderPreview);
     gesture.scrollFrame = requestAnimationFrame(autoScroll);
@@ -359,6 +360,36 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
   }
 
   function updateInsertion(clientY) {
+    if (gesture.dayGroupDrag) {
+      const placeholder = gesture.placeholder.getBoundingClientRect();
+      if (placeholder.height && clientY >= placeholder.top && clientY < placeholder.bottom) return;
+      const outer = [...container.children].filter(row => row.dataset.groupId || row.dataset.id && !gesture.selectedIds.has(row.dataset.id));
+      const group = outer.find(row => row.dataset.groupId
+        && clientY >= row.querySelector(".today-group-heading").getBoundingClientRect().top
+        && clientY < row.getBoundingClientRect().bottom);
+      const target = group?.querySelector(".today-group-tasks") || container;
+      const candidates = group ? [...target.children].filter(row => row.dataset.id && !gesture.selectedIds.has(row.dataset.id)) : outer;
+      const before = candidates.find(row => {
+        const rect = row.getBoundingClientRect();
+        return clientY < (row.dataset.groupId ? rect.bottom : rect.top + rect.height / 2);
+      });
+      const groupId = group?.dataset.groupId ?? null;
+      const beforeId = before?.dataset.groupId ?? before?.dataset.id ?? null;
+      const beforeType = before?.dataset.groupId ? "group" : "task";
+      if (groupId === gesture.dropGroupId && beforeId === gesture.lastBeforeId && beforeType === gesture.lastBeforeType) return;
+      gesture.dropWrapper?.classList.remove("drag-over");
+      group?.classList.add("drag-over");
+      gesture.dropWrapper = group;
+      const previous = target.hidden ? null : captureRows(target);
+      if (before) before.before(gesture.placeholder);
+      else target.append(gesture.placeholder);
+      gesture.dropGroupId = groupId;
+      gesture.lastBeforeId = beforeId;
+      gesture.lastBeforeType = beforeType;
+      gesture.moved = true;
+      if (previous) animateRows(previous, target);
+      return;
+    }
     if (gesture.sectionDrag) {
       const wrappers = [...container.querySelectorAll(":scope > .list-section")];
       const targetWrapper = [...wrappers].reverse().find(wrapper => clientY >= wrapper.querySelector(".list-section-heading").getBoundingClientRect().top) || null;
@@ -476,10 +507,11 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
       finished.rows.forEach(row => row.classList.remove("drag-source", "lifted"));
        finished.dropWrapper?.classList.remove("drag-over");
       finished.dragContainer.classList.remove("dragging");
-       if (finished.sectionDrag) container.classList.remove("dragging");
+      if (finished.sectionDrag || finished.dayGroupDrag) container.classList.remove("dragging");
       finished.row.dataset.swiped = "true";
-      if (finished.moved) onReorder({ method: "drag", beforeType: finished.lastBeforeType, beforeId: finished.lastBeforeId, groupId: finished.dragContainer.closest(".today-group")?.dataset.groupId || null,
-        sectionId: finished.sectionDrag ? finished.dropSectionId : null, movedIds: finished.sectionDrag ? finished.rows.map(row => row.dataset.id) : null });
+      if (finished.moved && (!finished.dayGroupDrag || container.contains(finished.row))) onReorder({ method: "drag", beforeType: finished.lastBeforeType, beforeId: finished.lastBeforeId, groupId: finished.dropGroupId ?? null,
+        sectionId: finished.sectionDrag ? finished.dropSectionId : null, dayGroupDrop: finished.dayGroupDrag,
+        movedIds: finished.sectionDrag || finished.dayGroupDrag ? finished.rows.map(row => row.dataset.id) : null });
       return;
     }
     const { row, card, dx, horizontal, scrolling, longPress, longPressTimer, scrollVelocity } = gesture;
@@ -536,7 +568,7 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
 
   const cancelGesture = event => {
     if (!gesture || gesture.pointerId !== event.pointerId) return;
-    const { row, card, dragContainer, dropWrapper, sectionDrag, longPressTimer, dragging, preview, placeholder, rows = [], scrollFrame, followFrame } = gesture;
+    const { row, card, dragContainer, dropWrapper, sectionDrag, dayGroupDrag, longPressTimer, dragging, preview, placeholder, rows = [], scrollFrame, followFrame } = gesture;
     row?.classList.remove("pressing");
     gesture = null;
     clearTimeout(longPressTimer);
@@ -548,7 +580,7 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
       rows.forEach(item => item.classList.remove("drag-source", "lifted"));
       dropWrapper?.classList.remove("drag-over");
       dragContainer.classList.remove("dragging");
-      if (sectionDrag) container.classList.remove("dragging");
+      if (sectionDrag || dayGroupDrag) container.classList.remove("dragging");
       return;
     }
     row.classList.remove("swiping");
@@ -714,7 +746,7 @@ function enableTodayGroupReordering({ isSelected, onSelect, onReorder }) {
       before?.dataset.groupId || before?.dataset.id || null, moving[0].dataset.groupId, "keyboard") });
 }
 
-function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds, onReorder, cardSelector = ".project-card", idKey = "projectId", scrollElement = window, requireSelectionForDrag = false, handleSelector = null, insertionSelector = null }) {
+function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds, onReorder, cardSelector = ".project-card", idKey = "projectId", scrollElement = window, requireSelectionForDrag = false, handleSelector = null, insertionSelector = null, groupKey = null, sectionHeadingKey = null, keyboard = true }) {
   let gesture = null;
 
   function cleanup(finished) {
@@ -724,11 +756,36 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     finished.preview?.remove();
     finished.placeholder?.remove();
     (finished.cards || [finished.card]).forEach(card => card?.classList.remove("drag-source", "lifted"));
-    container.classList.remove("dragging");
+    finished.dropHeading?.classList.remove("drag-over");
+    container.classList.remove("dragging", "projects-card-section-dragging");
   }
 
   function updateInsertion(clientY) {
-    const candidates = [...container.children].filter(card => card.dataset[idKey] && !gesture.selectedIds.has(card.dataset[idKey]));
+    if (gesture.sectionHeadings.length) {
+      const headings = gesture.sectionHeadings;
+      const heading = headings.findLast(item => clientY >= item.getBoundingClientRect().top);
+      const sectionId = heading?.dataset[sectionHeadingKey] ?? null;
+      const candidates = [...container.children].filter(card => card.dataset[idKey]
+        && !gesture.selectedIds.has(card.dataset[idKey]) && (card.dataset[groupKey] ?? null) === sectionId);
+      const before = candidates.find(card => {
+        const rect = card.getBoundingClientRect();
+        return clientY < rect.top + rect.height / 2;
+      });
+      const beforeId = before?.dataset[idKey] ?? null;
+      if (sectionId === gesture.dropSectionId && beforeId === gesture.lastBeforeId) return;
+      const nextHeading = headings[heading ? headings.indexOf(heading) + 1 : 0];
+      if (before || nextHeading) (before || nextHeading).before(gesture.placeholder);
+      else container.append(gesture.placeholder);
+      gesture.dropHeading?.classList.remove("drag-over");
+      heading?.classList.add("drag-over");
+      gesture.dropHeading = heading;
+      gesture.dropSectionId = sectionId;
+      gesture.lastBeforeId = beforeId;
+      gesture.moved = true;
+      return;
+    }
+    const candidates = [...container.children].filter(card => card.dataset[idKey] && !gesture.selectedIds.has(card.dataset[idKey])
+      && (!groupKey || card.dataset[groupKey] === gesture.card.dataset[groupKey]));
     const before = candidates.find(card => {
       const target = insertionSelector ? card.querySelector(insertionSelector) || card : card;
       const rect = target.getBoundingClientRect();
@@ -738,7 +795,11 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     if (beforeId === gesture.lastBeforeId) return;
     if (before) before.before(gesture.placeholder); else {
       const footer = container.querySelector(".project-completed-heading");
-      if (footer) footer.before(gesture.placeholder); else container.append(gesture.placeholder);
+      const groupEnd = groupKey && gesture.cards.concat(candidates)
+        .reduce((last, card) => last.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING ? card : last);
+      if (groupEnd) groupEnd.after(gesture.placeholder);
+      else if (footer) footer.before(gesture.placeholder);
+      else container.append(gesture.placeholder);
     }
     gesture.lastBeforeId = beforeId;
     gesture.moved = true;
@@ -770,9 +831,15 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     if (!isSelected(gesture.id)) {
       onSelectOnly(gesture.id);
       gesture.card = [...container.children].find(card => card.dataset[idKey] === gesture.id);
+      if (!handleSelector) gesture.card?.setPointerCapture(event.pointerId);
     }
-    const selectedIds = getSelectedIds();
-    const cards = [...container.children].filter(card => selectedIds.has(card.dataset[idKey]));
+    if (!gesture.card) return;
+    const sectionHeadings = sectionHeadingKey
+      ? [...container.children].filter(heading => heading.dataset[sectionHeadingKey]) : [];
+    const selection = getSelectedIds();
+    const cards = [...container.children].filter(card => selection.has(card.dataset[idKey])
+      && (sectionHeadings.length || !groupKey || card.dataset[groupKey] === gesture.card.dataset[groupKey]));
+    const selectedIds = groupKey ? new Set(cards.map(card => card.dataset[idKey])) : selection;
     if (!cards.length) return;
     const rect = gesture.card.getBoundingClientRect();
     const gap = Number.parseFloat(getComputedStyle(container).rowGap) || 0;
@@ -794,12 +861,15 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     document.body.append(preview);
     cards.forEach(card => card.classList.add("drag-source"));
     gesture = {
-      ...gesture, dragging: true, selectedIds, cards, placeholder, preview, moved: false, lastBeforeId: gesture.id,
+      ...gesture, dragging: true, selectedIds, cards, sectionHeadings, placeholder, preview, moved: false, lastBeforeId: gesture.id,
       offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top,
       currentX: rect.left, currentY: rect.top, targetX: rect.left, targetY: rect.top,
       lastY: event.clientY
     };
     container.classList.add("dragging");
+    if (sectionHeadings.length && ![...container.children].some(card => card.dataset[idKey] && !card.dataset[groupKey] && !selectedIds.has(card.dataset[idKey]))) {
+      container.classList.add("projects-card-section-dragging");
+    }
     gesture.followFrame = requestAnimationFrame(renderPreview);
     gesture.scrollFrame = requestAnimationFrame(autoScroll);
   }
@@ -868,7 +938,7 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     const { selectedIds, lastBeforeId: beforeId, moved } = finished;
     finished.card.dataset.dragged = "true";
     cleanup(finished);
-    if (moved) onReorder({ selectedIds, beforeId, method: "drag" });
+    if (moved) onReorder({ selectedIds, beforeId, method: "drag", sectionId: finished.dropSectionId });
   });
 
   container.addEventListener("pointercancel", event => {
@@ -877,8 +947,15 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     gesture = null;
     cleanup(finished);
   });
+  if (!keyboard) return;
   enableKeyboardReorder({ container,
-    items: () => [...container.children].filter(card => card.matches(cardSelector) && card.dataset[idKey]),
+    items: () => {
+      const cards = [...container.children].filter(card => card.matches(cardSelector) && card.dataset[idKey]);
+      if (!groupKey) return cards;
+      const selected = getSelectedIds();
+      const groups = new Set(cards.filter(card => selected.has(card.dataset[idKey])).map(card => card.dataset[groupKey]));
+      return groups.size === 1 ? cards.filter(card => groups.has(card.dataset[groupKey])) : [];
+    },
     idOf: card => card.dataset[idKey], selectedIds: getSelectedIds,
     reorder: ({ selectedIds, before }) => onReorder({ selectedIds, beforeId: before?.dataset[idKey] || null, method: "keyboard" }) });
 }

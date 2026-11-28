@@ -200,7 +200,10 @@ const appDb = {
       stores.lists.put({ id: INBOX_LIST_ID, entityVersion: 1, title: "Інбокс", description: "", kind: "inbox", position: 0, customFields: {}, createdAt: now, updatedAt: now });
       stores.settings.delete(TASK_DEFAULTS_SETTINGS_ID);
     }
-    if (selection.projects) stores.projects.clear();
+    if (selection.projects) {
+      stores.projects.clear();
+      stores.settings.delete(PROJECT_OVERVIEW_SECTIONS_ID);
+    }
     else if (selection.lists) {
       const projectRequest = stores.projects.openCursor();
       projectRequest.onsuccess = () => {
@@ -507,6 +510,33 @@ function updateWorkflowSettings(changes) {
   });
 }
 const settingsDb = {
+  projectOverviewSections: () => appDb.get("settings", PROJECT_OVERVIEW_SECTIONS_ID),
+  changeProjectOverviewSections: async transform => {
+    let result;
+    await transact(["settings", "projects"], "readwrite", (tx, stores) => {
+      const layoutRequest = stores.settings.get(PROJECT_OVERVIEW_SECTIONS_ID);
+      const projectsRequest = stores.projects.getAll();
+      projectsRequest.onsuccess = () => {
+        const current = layoutRequest.result;
+        const projects = projectsRequest.result;
+        const existing = validProjectOverviewSections(current?.sections) ? current.sections : [];
+        const updated = transform(existing, projects);
+        if (!validProjectOverviewSections(updated.sections)) { tx.abort(); return; }
+        const keys = new Set(projects.map(project => project.id));
+        const sections = updated.sections.map(section => ({
+          ...section, projectIds: section.projectIds.filter(id => keys.has(id))
+        }));
+        const now = nowIso();
+        stores.settings.put({ id: PROJECT_OVERVIEW_SECTIONS_ID, entityVersion: 1,
+          sections, createdAt: current?.createdAt ?? now, updatedAt: now });
+        updated.projects?.forEach((project, index) => {
+          if (project !== projects[index]) stores.projects.put(project);
+        });
+        result = { sections, projects: updated.projects };
+      };
+    });
+    return result;
+  },
   todayLayout: date => appDb.get("settings", dayPlanId(date)),
   migrateTodayLayout: () => transact("settings", "readwrite", (_tx, stores) => {
     const request = stores.settings.get(TODAY_LAYOUT_SETTINGS_ID);

@@ -19,9 +19,34 @@ const context = vm.createContext({
 });
 vm.runInContext(`${model}\n${importExport}\nthis.backup = { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, BACKUP_FORMAT_VERSION };`, context);
 const { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, BACKUP_FORMAT_VERSION } = context.backup;
+const { assignProjectsToOverviewSection } = vm.runInContext("({ assignProjectsToOverviewSection })", context);
 const file = (value, name) => ({ name, text: async () => JSON.stringify(value) });
 const stamp = "2026-01-01T00:00:00.000Z";
 const base = id => ({ id, entityVersion: 1, createdAt: stamp, updatedAt: stamp, customFields: {} });
+test("overview section assignments are exclusive, support moving to the root, and expand the target", () => {
+  const one = { id: "one", title: "Один", collapsed: false, projectIds: ["a", "b"] };
+  const two = { id: "two", title: "Два", collapsed: true, projectIds: ["c"] };
+  const initial = [one, two];
+  const moved = assignProjectsToOverviewSection(initial, new Set(["b", "c"]), "two");
+  assert.equal(JSON.stringify(moved), JSON.stringify([
+    { ...one, projectIds: ["a"] }, { ...two, collapsed: false, projectIds: ["c", "b"] }
+  ]));
+  const root = assignProjectsToOverviewSection(moved, new Set(["b"]), null);
+  assert.equal(JSON.stringify(root[1].projectIds), '["c"]');
+  assert.equal(assignProjectsToOverviewSection(initial, new Set(["a"]), "missing"), initial);
+});
+
+test("overview section backup retains grouping and rejects duplicate memberships", async () => {
+  const sections = [{ id: "work", title: "Робота", collapsed: true, projectIds: ["p"] }];
+  const record = { ...base("project-overview-sections"), sections };
+  const payload = { format: "local-first-pwa-backup", appId: "dims-tasks",
+    formatVersion: BACKUP_FORMAT_VERSION, data: { ...data, settings: [...data.settings, record] } };
+  const restored = await parseBackup(file(payload));
+  assert.equal(JSON.stringify(restored.settings.at(-1).sections), JSON.stringify(sections));
+  sections.push({ id: "other", title: "Інше", collapsed: false, projectIds: ["p"] });
+  await assert.rejects(parseBackup(file(payload)), /Некоректні секції/);
+});
+
 const data = {
   lists: [{ ...base("inbox"), title: "Інбокс", description: "", kind: "inbox", position: 0 }],
   sections: [], projects: [],
@@ -178,6 +203,30 @@ test("format 17 preserves separate ungrouped plans for two dates", async () => {
   const restored = await parseBackup(file({ format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data: current }));
   assert.equal(restored.settings.filter(record => record.id.startsWith("day-plan:")).length, 2);
   assert.deepEqual(Array.from(restored.settings.find(record => record.id === "day-plan:2026-10-27").items, item => item.id), ["late"]);
+});
+
+test("a dragged day plan retains both orders through backup parsing for each date", async () => {
+  const { moveDayPlanTaskBlock } = vm.runInContext("({ moveDayPlanTaskBlock })", context);
+  const current = structuredClone(data);
+  const dates = ["2026-10-26", "2026-10-27"];
+  const expected = dates.map((date, index) => {
+    const visible = ["a", "b", "c", "d"].map((letter, position) => ({
+      ...current.tasks[0], id: letter + index, dueDate: date, position, todayPosition: null
+    }));
+    current.tasks.push(...visible);
+    const group = { id: "blue", title: "Робота", color: "#3A7BD5", collapsed: false, taskIds: ["b" + index, "d" + index] };
+    const plan = { date, groups: [group], items: [
+      { type: "task", id: "c" + index }, { type: "group", id: "blue" }, { type: "task", id: "a" + index }
+    ] };
+    return { ...base(`day-plan:${date}`), ...moveDayPlanTaskBlock(plan, visible, date, ["a" + index], "blue", "task", "d" + index) };
+  });
+  current.settings.push(...expected);
+  const restored = await parseBackup(file({ format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data: current }));
+  for (const plan of expected) {
+    const actual = restored.settings.find(record => record.id === plan.id);
+    assert.equal(JSON.stringify(actual.items), JSON.stringify(plan.items));
+    assert.equal(JSON.stringify(actual.groups), JSON.stringify(plan.groups));
+  }
 });
 
 test("current plan keeps its date and loses missing or invisible references", async () => {

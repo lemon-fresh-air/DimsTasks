@@ -132,6 +132,7 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 #task-list { list-style:none; margin:0; padding:0; display:grid; gap:6px; overflow:clip; border-radius:var(--radius); }
 #task-list.dragging { overflow:visible; }
 .today-group { --group-tint:color-mix(in srgb,var(--group-color) 11%,var(--surface)); min-width:0; padding:8px 8px 8px 12px; border-left:5px solid var(--group-color); border-radius:16px; background:var(--group-tint); }
+.today-group.drag-over { box-shadow:inset 0 0 0 2px var(--group-color); }
 .today-group-heading { display:flex; align-items:center; gap:8px; margin:2px 4px 9px; color:var(--text); font-size:1rem; font-weight:650; line-height:1.32; transition:margin-bottom .26s cubic-bezier(.22,1,.36,1); }
 .today-group-count { color:var(--group-color); }
 .today-group.selected { box-shadow:inset 0 0 0 2px var(--group-color); }
@@ -567,6 +568,22 @@ body.main-menu-open,body.settings-open,body.list-editor-open { overflow:hidden; 
 .projects-overview.selection-mode .project-card.selected { background:var(--selected); box-shadow:inset 4px 0 0 var(--accent); }
 .projects-overview.selection-mode .completed-projects { display:none; }
 .project-grid.dragging { overflow:visible; }
+.projects-section-heading { margin:14px 0 0; padding-inline:10px; }
+.projects-section-heading .list-section-toggle::before { content:""; width:7px; height:7px; margin:0 4px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg); }
+.projects-section-heading .list-section-toggle[aria-expanded="true"]::before { transform:rotate(45deg); }
+.projects-section-heading .list-section-label { flex:1; }
+.projects-section-heading.drag-source { display:none; }
+.projects-section-heading.drag-over { border-radius:10px; background:var(--selected); }
+#active-projects.projects-card-section-dragging { position:relative; padding-block-start:36px; }
+#active-projects.projects-card-section-dragging::before { content:attr(data-root-drop-label); position:absolute; inset:0 0 auto; min-height:32px; display:grid; place-items:center; border:1px dashed var(--line); border-radius:10px; color:var(--muted); font-size:.86rem; pointer-events:none; }
+.projects-section-button,.projects-section-handle { min-width:44px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
+.projects-section-handle { touch-action:none; cursor:grab; }
+.projects-section-handle[hidden] { display:none; }
+#projects-selection-menu { z-index:25; top:54px; right:0; }
+#projects-selection-menu button { min-height:44px; padding:8px 12px; border:0; border-radius:10px; background:var(--control); color:var(--text); text-align:left; font:inherit; }
+.projects-section-management-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
+#projects-section-form { margin-top:16px; }
+#projects-section-options:empty + #projects-section-form { margin-top:0; }
 .project-card.lifted { transform:translateY(-2px); box-shadow:var(--shadow-raised); }
 .project-card.drag-source { display:none; }
 .project-drag-placeholder { border-radius:20px; background:color-mix(in srgb,var(--accent) 9%,var(--surface)); box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent); opacity:.8; }
@@ -1213,12 +1230,20 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 
 .project-section-card > span:last-child { color:var(--muted); }
 
-#project-section-action-form { display:grid; gap:12px; }
-#project-section-action-form header { margin-bottom:0; }
-#project-section-action-form p { margin:0; line-height:1.5; }
-#project-section-action-error { color:var(--danger); }
-#project-section-rename-label[hidden] { display:none; }
-#project-section-action-confirm.danger-action { background:var(--danger); color:var(--on-accent); }
+.section-dialog form { display:grid; gap:12px; }
+.section-dialog form header { margin:0; }
+.section-dialog header { align-items:flex-start; }
+.section-dialog header h3 { align-self:center; min-width:0; overflow-wrap:anywhere; }
+.section-dialog header button { flex:none; }
+.section-dialog label { display:grid; gap:10px; color:var(--muted); font-size:.9rem; font-weight:650; }
+.section-dialog label[hidden],#project-section-action-description:empty { display:none; }
+.section-dialog :is(input,select) { width:100%; min-width:0; min-height:48px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); font:inherit; }
+.section-dialog :is(input,select,button):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.section-dialog p { margin:0; line-height:1.5; }
+.section-dialog .primary-action { width:100%; }
+.section-dialog .primary-action:focus-visible { outline-color:var(--on-accent); outline-offset:-4px; }
+.section-dialog .primary-action.danger-action { background:var(--danger); color:var(--on-accent); }
+.section-dialog .primary-action:disabled { background:var(--control-disabled); color:var(--control-disabled-text); }
 
 
 #project-section-selection-toolbar .project-selection-actions { gap:4px; }
@@ -1238,16 +1263,11 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 .project-menu-icon-new::after { background:linear-gradient(currentColor,currentColor) center/12px 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 12px no-repeat; }
 .project-selection-more-menu button:hover,.project-selection-more-menu button:focus-visible { background:var(--control); }
 .project-selection-more-menu button:disabled { color:var(--muted); }
-#project-section-options { display:grid; gap:8px; }
-#project-section-options:empty { display:none; }
-#project-section-options button { width:100%; min-height:48px; padding:12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); text-align:left; font:inherit; }
-#project-sections-dialog label,#project-section-action-dialog label,#project-section-new-dialog label { display:grid; gap:8px; font-size:.9rem; }
-#project-sections-dialog input,#project-section-action-dialog input,#project-section-new-dialog input,#project-section-new-dialog select { width:100%; min-height:48px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); font:inherit; }
-#project-section-new-form { display:grid; gap:16px; }
-#project-section-new-form header { margin-bottom:0; }
-#project-section-new-error { margin:0; color:var(--danger); font-size:.9rem; }
-#project-section-new-form > .primary-action { width:100%; }
-#project-section-picker-error { color:var(--danger); }
+.section-dialog .project-section-options { display:grid; gap:8px; }
+.section-dialog .project-section-options:empty { display:none; }
+.section-dialog .project-section-options button { width:100%; min-width:0; min-height:48px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); text-align:left; font:inherit; overflow-wrap:anywhere; }
+.section-dialog .project-section-options button:hover { background:var(--control); }
+.section-dialog .project-section-options button:disabled { color:var(--muted); }
 #project-task-list .project-section-heading.section-selected > .list-section-heading { background:var(--selected); border-radius:8px; box-shadow:inset 3px 0 0 var(--accent); }
 #project-task-list .project-section-heading.section-selected > .list-section-heading .list-section-toggle::after { content:"✓"; margin-left:auto; color:var(--accent); }
 #project-task-list .project-section-heading.drag-source { display:none; }
@@ -1280,7 +1300,7 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 :is(#selection-toolbar,#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar) { position:relative; grid-template-columns:48px minmax(0,1fr) 48px; grid-template-rows:48px auto; align-items:center; gap:12px 8px; }
 :is(#selection-toolbar,#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar,#project-selection-toolbar) .toolbar-action { width:48px; height:48px; }
 :is(#selection-toolbar,#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar) > :is(p,strong) { grid-column:2; grid-row:1; padding-top:0; }
-:is(#selection-toolbar,#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar) > .selection-more-placeholder { grid-column:3; grid-row:1; }
+:is(#selection-toolbar,#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar) > :is(.selection-more-placeholder,#projects-selection-more) { grid-column:3; grid-row:1; }
 :is(#projects-selection-toolbar,#main-menu-selection-toolbar,#list-section-selection-toolbar,#project-section-selection-toolbar) > :is(.selection-actions,.project-selection-actions) { grid-column:1 / -1; grid-row:2; justify-content:center; justify-self:stretch; margin:0; }
 #selection-toolbar > .selection-controls { grid-column:1 / -1; grid-row:2; display:flex; align-items:center; justify-content:center; gap:8px; padding:0; }
 #selection-toolbar .selection-controls > .selection-actions { justify-self:auto; gap:8px; }

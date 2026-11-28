@@ -40,10 +40,11 @@ const { openTestApp } = require("./e2e-helper");
 
     await page.evaluate(() => selectTask("outer-c"));
     const taskSource = await page.locator('.swipe-row[data-id="outer-c"] .task-card').boundingBox();
-    const blueTarget = await page.locator('.today-group[data-group-id="blue"]').boundingBox();
     await page.mouse.move(taskSource.x + taskSource.width / 2, taskSource.y + taskSource.height / 2);
     await page.mouse.down();
-    await page.mouse.move(taskSource.x + taskSource.width / 2, taskSource.y + taskSource.height + 12, { steps: 2 });
+    await page.mouse.move(taskSource.x + taskSource.width / 2, taskSource.y + taskSource.height / 2 + 12, { steps: 2 });
+    await page.locator(".drag-placeholder").waitFor();
+    const blueTarget = await page.locator('.today-group[data-group-id="blue"]').boundingBox();
     await page.mouse.move(taskSource.x + taskSource.width / 2, blueTarget.y + 2, { steps: 5 });
     await page.mouse.up();
     await page.waitForFunction(async () => (await appDb.get("settings", dayPlanId(localDateValue()))).items[0]?.id === "orange");

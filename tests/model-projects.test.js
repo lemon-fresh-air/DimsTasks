@@ -9,6 +9,28 @@ const context = vm.createContext({ crypto: { randomUUID: () => "generated-id" },
 vm.runInContext(`${source}\nthis.model = { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder };`, context);
 const { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder } = context.model;
 
+const { moveProjectOverviewBlock } = vm.runInContext("({ moveProjectOverviewBlock })", context);
+
+test("overview drag moves a visible block in screen order and preserves collapsed sections", () => {
+  const records = ["first", "second", "root", "target", "done"].map((id, position) =>
+    createProject({ id, title: id, position, status: id === "done" ? "completed" : "active" }));
+  const sections = [
+    { id: "one", title: "Одна", collapsed: false, projectIds: ["first", "done"] },
+    { id: "two", title: "Друга", collapsed: true, projectIds: ["second", "target"] }
+  ];
+  const moved = moveProjectOverviewBlock(records, sections, new Set(["first", "root", "done"]), "two", "target");
+  assert.equal(moved.sections[1].collapsed, true);
+  assert.deepEqual(Array.from(moved.sections[0].projectIds), ["done"]);
+  assert.deepEqual(Array.from(moved.projects.filter(project => moved.sections[1].projectIds.includes(project.id))
+    .sort(compareProjects), project => project.id), ["second", "root", "first", "target"]);
+  assert.equal(moved.projects[4], records[4]);
+
+  const ungrouped = moveProjectOverviewBlock(moved.projects, moved.sections, new Set(["first"]), null, null);
+  assert.equal(ungrouped.sections[1].projectIds.includes("first"), false);
+  assert.equal(ungrouped.projects.filter(project => project.status === "active").sort(compareProjects).at(-1).id, "first");
+  assert.equal(moveProjectOverviewBlock(records, sections, new Set(["first"]), "missing", null).sections, null);
+});
+
 test("project conversion restores empty and populated sections and their step order", () => {
   const project = createProject({ title: "План", unsectionedPosition: 1, unsectionedCollapsed: true,
     projectSections: [{ id: "work", title: "Робота", collapsed: true }, { id: "empty", title: "Порожня", collapsed: false }] });

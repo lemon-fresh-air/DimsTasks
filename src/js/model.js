@@ -67,10 +67,10 @@ function nextProjectPosition(records) {
     .map(project => project.position);
   return positions.length ? Math.max(...positions) + 1 : 0;
 }
-function reorderProjectBlock(records, selectedIds, beforeId) {
+function reorderProjectBlock(records, selectedIds, beforeId, selectedOrder = null) {
   const active = records.filter(project => project.status !== "completed")
     .sort(compareProjects);
-  const selected = active.filter(project => selectedIds.has(project.id));
+  const selected = (selectedOrder ?? active).filter(project => selectedIds.has(project.id));
   if (!selected.length) return records;
   const remaining = active.filter(project => !selectedIds.has(project.id));
   const insertionIndex = beforeId ? remaining.findIndex(project => project.id === beforeId) : remaining.length;
@@ -128,6 +128,50 @@ function validProjectSections(value) {
       && typeof section.title === "string" && section.title.trim() && section.title.length <= 80
       && typeof section.collapsed === "boolean");
 }
+const PROJECT_OVERVIEW_SECTIONS_ID = "project-overview-sections";
+
+function validProjectOverviewSections(sections) {
+  if (!validProjectSections(sections)) return false;
+  const assigned = new Set();
+  const titles = new Set();
+  for (const section of sections) {
+    const title = section.title.trim().toLocaleLowerCase("uk");
+    if (titles.has(title) || !Array.isArray(section.projectIds)) return false;
+    titles.add(title);
+    for (const id of section.projectIds) {
+      if (typeof id !== "string" || !id || assigned.has(id)) return false;
+      assigned.add(id);
+    }
+  }
+  return true;
+}
+
+function assignProjectsToOverviewSection(sections, projectIds, targetId, { expand = true } = {}) {
+  if (targetId && !sections.some(section => section.id === targetId)) return sections;
+  return sections.map(section => section.id === targetId
+    ? { ...section, collapsed: expand ? false : section.collapsed, projectIds: [...new Set([...section.projectIds, ...projectIds])] }
+    : { ...section, projectIds: section.projectIds.filter(id => !projectIds.has(id)) });
+}
+
+function moveProjectOverviewBlock(records, sections, selectedIds, targetId, beforeId) {
+  const target = sections.find(section => section.id === targetId);
+  if (targetId && !target) return { sections: null, projects: records };
+  const ranks = new Map();
+  sections.forEach((section, index) => section.projectIds.forEach(id => ranks.set(id, index + 1)));
+  const moving = records.filter(project => project.status !== "completed" && selectedIds.has(project.id))
+    .sort((a, b) => (ranks.get(a.id) ?? 0) - (ranks.get(b.id) ?? 0) || compareProjects(a, b));
+  if (!moving.length) return { sections, projects: records };
+  const ids = new Set(moving.map(project => project.id));
+  const targetRank = target ? sections.indexOf(target) + 1 : 0;
+  const before = records.find(project => project.id === beforeId && project.status !== "completed"
+    && !ids.has(project.id) && (ranks.get(project.id) ?? 0) === targetRank);
+  return {
+    sections: moving.every(project => (ranks.get(project.id) ?? 0) === targetRank) ? sections
+      : assignProjectsToOverviewSection(sections, ids, targetId, { expand: false }),
+    projects: reorderProjectBlock(records, ids, before?.id ?? null, moving)
+  };
+}
+
 function hasSavedProjectContent(task) {
   return Boolean(task.savedSteps?.length || task.savedProjectLayout);
 }
@@ -575,6 +619,31 @@ function reorderTodayOuterTaskBlock(layout, visible, date, selectedIds, beforeTy
   if (target < 0) throw new Error("Місце перестановки не знайдено");
   remaining.splice(target, 0, ...moved);
   return { ...current, items: remaining };
+}
+
+function moveDayPlanTaskBlock(layout, visible, date, selectedIds, groupId, beforeType, beforeId) {
+  const current = normalizeDayPlan(layout, visible, date);
+  if (!current) throw new Error("Денний план не знайдено");
+  const groups = new Map(current.groups.map(group => [group.id, group]));
+  const target = groups.get(groupId);
+  if (groupId && !target) throw new Error("Групу не знайдено");
+  const selected = new Set(selectedIds);
+  const moved = current.items.flatMap(item => item.type === "task" ? [item.id] : groups.get(item.id).taskIds)
+    .filter(id => selected.has(id));
+  if (!moved.length) return current;
+  const remaining = current.items.filter(item => item.type !== "task" || !selected.has(item.id));
+  const nextGroups = current.groups.map(group => ({ ...group, taskIds: group.taskIds.filter(id => !selected.has(id)) }));
+  if (target) {
+    const { taskIds } = nextGroups.find(group => group.id === groupId);
+    const index = beforeId === null ? taskIds.length : taskIds.indexOf(beforeId);
+    if (index < 0) throw new Error("Місце перестановки не знайдено");
+    taskIds.splice(index, 0, ...moved);
+  } else {
+    const index = beforeId === null ? remaining.length : remaining.findIndex(item => item.type === beforeType && item.id === beforeId);
+    if (index < 0) throw new Error("Місце перестановки не знайдено");
+    remaining.splice(index, 0, ...moved.map(id => ({ type: "task", id })));
+  }
+  return normalizeDayPlan({ ...current, groups: nextGroups, items: remaining }, visible, date);
 }
 
 function shiftTodayGroupTask(layout, visible, date, groupId, taskId, direction) {

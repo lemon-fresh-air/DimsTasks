@@ -1,6 +1,6 @@
 const BACKUP_FORMAT = "local-first-pwa-backup";
 const APP_ID = "dims-tasks";
-const BACKUP_FORMAT_VERSION = 27;
+const BACKUP_FORMAT_VERSION = 28;
 const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 
 function backupCounts(data) { return Object.fromEntries(STORE_NAMES.map(name => [name, data[name].length])); }
@@ -92,6 +92,7 @@ function validateBackupData(data, { strict = true } = {}) {
        if (name === "tasks" && (typeof record.listId !== "string" || !validOptionalId(record.sectionId) || !validOptionalId(record.projectId) || !validOptionalId(record.projectSectionId ?? null) || typeof record.title !== "string" || typeof record.description !== "string" || !["active", "completed", "archived"].includes(record.status) || record.completedAt !== null && !validIso(record.completedAt) || !validDate(record.dueDate) || record.addedToTodayDate !== undefined && !validDate(record.addedToTodayDate) || !validTime(record.dueTime) || record.dueTime && !record.dueDate || !validPosition(record.position) || record.todayPosition !== null && !validPosition(record.todayPosition) || record.projectPosition !== null && !validPosition(record.projectPosition) || record.returnedToInboxAt !== null && !validIso(record.returnedToInboxAt) || !validSavedProjectContent(record))) throw new Error(`Некоректне завдання: ${record.id}`);
       if (name === "settings" && (record.id === "appearance" && (!["light", "dark"].includes(record.theme) || typeof record.useSystemTheme !== "boolean") || record.id === "task-defaults" && typeof record.todayListId !== "string" || record.id === "workflow" && (typeof record.returnOverdueToInbox !== "boolean" || record.groupTasksWithoutDueDate !== undefined && typeof record.groupTasksWithoutDueDate !== "boolean" || record.todayTaskCreationMode !== undefined && !TODAY_TASK_CREATION_MODES.includes(record.todayTaskCreationMode)) || record.id === "backup-naming" && (typeof record.prefix !== "string" || !record.prefix.trim() || !Number.isSafeInteger(record.nextVersion) || record.nextVersion < 1) || record.id === "navigation" && !["today", "upcoming", "projects", "inbox", "overview"].includes(record.startScreen) || record.id === "calendar-range" && !CALENDAR_RANGE_MODES.includes(record.mode))) throw new Error(`Некоректне налаштування: ${record.id}`);
       if (name === "settings" && record.id.startsWith("day-plan:") && (!validDate(record.date) || !isValidDayPlanShape(record))) throw new Error("Некоректний денний план");
+      if (name === "settings" && record.id === PROJECT_OVERVIEW_SECTIONS_ID && !validProjectOverviewSections(record.sections)) throw new Error("Некоректні секції екрана «Проєкти»");
       if (name === "settings" && record.id === "today-layout") throw new Error("Застарілий формат денного плану");
     }
   }

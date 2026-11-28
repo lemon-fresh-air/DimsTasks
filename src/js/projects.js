@@ -173,6 +173,160 @@ function renderProjectCard(project, container) {
   container.append(card);
 }
 
+let projectOverviewSections = [];
+let projectOverviewSectionsBusy = false;
+let draggedOverviewSectionId = null;
+let overviewSectionDialogMode = null;
+let editedOverviewSectionId = null;
+
+const overviewSectionDialog = document.querySelector("#projects-sections-dialog");
+const overviewSectionForm = document.querySelector("#projects-section-form");
+const overviewSectionOptions = document.querySelector("#projects-section-options");
+const overviewSectionName = document.querySelector("#projects-section-name");
+const overviewSectionError = document.querySelector("#projects-section-error");
+const overviewSelectionMore = document.querySelector("#projects-selection-more");
+const overviewSelectionMenu = document.querySelector("#projects-selection-menu");
+
+function renderOverviewProjectSections(active) {
+  const membership = new Map(projectOverviewSections.flatMap(section => section.projectIds.map(id => [id, section.id])));
+  const groups = new Map([["", []], ...projectOverviewSections.map(section => [section.id, []])]);
+  for (const project of active) groups.get(membership.get(project.id) ?? "").push(project);
+  const container = projectEls.activeList;
+  for (const project of groups.get("") || []) renderProjectCard(project, container);
+  for (const section of projectOverviewSections) {
+    const members = groups.get(section.id) || [];
+    const heading = document.createElement("div");
+    heading.className = "list-section-heading projects-section-heading";
+    heading.dataset.overviewSectionId = section.id;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "list-section-toggle";
+    toggle.setAttribute("aria-expanded", String(!section.collapsed));
+    const title = document.createElement("span");
+    title.className = "list-section-label";
+    title.textContent = section.title;
+    const count = document.createElement("span");
+    count.className = "list-section-count";
+    count.textContent = members.length;
+    toggle.append(title, count);
+    const handle = document.createElement("button");
+    handle.type = "button";
+    handle.className = "projects-section-handle";
+    handle.textContent = "↕";
+    handle.setAttribute("aria-label", `Змінити порядок секції «${section.title}»`);
+    handle.hidden = projectOverviewSections.length < 2;
+    heading.append(toggle, handle);
+    container.append(heading);
+    if (!section.collapsed) for (const project of members) {
+      renderProjectCard(project, container);
+      container.lastElementChild.dataset.overviewSection = section.id;
+    }
+  }
+}
+
+function setOverviewSelectionMenu(open) {
+  overviewSelectionMenu.hidden = !open;
+  overviewSelectionMore.setAttribute("aria-expanded", String(open));
+}
+
+async function changeOverviewSections(transform) {
+  if (projectOverviewSectionsBusy) return false;
+  projectOverviewSectionsBusy = true;
+  try {
+    const updated = await settingsDb.changeProjectOverviewSections(sections => ({ sections: transform(sections) }));
+    projectOverviewSections = updated.sections;
+    renderProjects();
+    return true;
+  } catch (error) {
+    if (overviewSectionDialog.open) {
+      overviewSectionError.textContent = "Не вдалося зберегти секції. Спробуйте ще раз.";
+      overviewSectionError.hidden = false;
+    } else toast("Не вдалося зберегти секції");
+    return false;
+  } finally {
+    projectOverviewSectionsBusy = false;
+  }
+}
+
+function renderOverviewSectionDialog() {
+  const moving = overviewSectionDialogMode === "move";
+  const edited = projectOverviewSections.find(section => section.id === editedOverviewSectionId);
+  document.querySelector("#projects-sections-title").textContent = moving ? "Перемістити в секцію" : "Секції проєктів";
+  document.querySelector("#projects-section-label").textContent = edited ? "Назва секції" : "Нова секція";
+  overviewSectionName.value = edited?.title ?? "";
+  overviewSectionError.hidden = true;
+  overviewSectionOptions.replaceChildren();
+  const addOption = (title, action, parent = overviewSectionOptions) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = title;
+    button.addEventListener("click", action);
+    parent.append(button);
+  };
+  if (moving) addOption("Без секції", () => moveOverviewProjects(null));
+  for (const section of projectOverviewSections) {
+    if (moving) {
+      addOption(section.title, () => moveOverviewProjects(section.id));
+      continue;
+    }
+    const row = document.createElement("div");
+    row.className = "projects-section-management-row";
+    addOption(section.title, () => {
+      editedOverviewSectionId = section.id;
+      renderOverviewSectionDialog();
+      overviewSectionName.select();
+    }, row);
+    row.firstElementChild.setAttribute("aria-label", `Перейменувати секцію «${section.title}»`);
+    addOption("Розпустити", async () => {
+      if (!await changeOverviewSections(sections => sections.filter(item => item.id !== section.id))) return;
+      if (editedOverviewSectionId === section.id) editedOverviewSectionId = null;
+      renderOverviewSectionDialog();
+      overviewSectionName.focus();
+    }, row);
+    row.lastElementChild.setAttribute("aria-label", `Розпустити секцію «${section.title}»`);
+    overviewSectionOptions.append(row);
+  }
+}
+
+function openOverviewSectionDialog(mode) {
+  overviewSectionDialogMode = mode;
+  editedOverviewSectionId = null;
+  renderOverviewSectionDialog();
+  overviewSectionDialog.showModal();
+  setOverviewSelectionMenu(false);
+}
+
+async function moveOverviewProjects(targetId, newSection = null) {
+  const ids = new Set(selectedProjectIds);
+  if (!ids.size) return;
+  if (!await changeOverviewSections(sections => {
+    const layout = newSection ? [...sections, newSection] : sections;
+    if (targetId && !layout.some(section => section.id === targetId)) return null;
+    return assignProjectsToOverviewSection(layout, ids, targetId);
+  })) return;
+  overviewSectionDialog.close();
+  clearProjectSelection();
+  document.querySelector("#projects-manage-sections").focus();
+}
+
+async function reorderOverviewSections(sectionId, beforeId) {
+  if (sectionId === beforeId) return;
+  await changeOverviewSections(sections => {
+    const section = sections.find(item => item.id === sectionId);
+    if (!section) return sections;
+    const updated = sections.filter(item => item.id !== sectionId);
+    const index = updated.findIndex(item => item.id === beforeId);
+    updated.splice(index < 0 ? updated.length : index, 0, section);
+    return updated;
+  });
+  overviewSectionControl(sectionId, ".projects-section-handle")?.focus({ preventScroll: true });
+}
+
+function overviewSectionControl(id, selector) {
+  return [...projectEls.activeList.querySelectorAll(".projects-section-heading")]
+    .find(heading => heading.dataset.overviewSectionId === id)?.querySelector(selector);
+}
+
 function renderProjects() {
   const active = projects.filter(project => project.status !== "completed").sort(compareProjects);
   const desktopCount = document.querySelector("#nav-projects .desktop-primary-count");
@@ -181,23 +335,26 @@ function renderProjects() {
   const completed = projects.filter(project => project.status === "completed").sort((a, b) => String(b.completedAt || b.updatedAt).localeCompare(String(a.completedAt || a.updatedAt)));
   projectEls.activeList.replaceChildren();
   projectEls.completedList.replaceChildren();
-  active.forEach(project => renderProjectCard(project, projectEls.activeList));
+  renderOverviewProjectSections(active);
   completed.forEach(project => renderProjectCard(project, projectEls.completedList));
-  selectedProjectIds = new Set(active.filter(project => selectedProjectIds.has(project.id)).map(project => project.id));
+  selectedProjectIds = new Set([...projectEls.activeList.querySelectorAll(".project-card.selected")].map(card => card.dataset.projectId));
   const selectionMode = selectedProjectIds.size > 0;
+  if (!selectionMode) setOverviewSelectionMenu(false);
   projectEls.overview.classList.toggle("selection-mode", selectionMode);
   projectEls.overviewSelectionToolbar.hidden = !selectionMode;
   projectEls.overviewHeader.hidden = selectionMode;
   projectEls.overviewSelectionCount.textContent = `Вибрано: ${selectedProjectIds.size}`;
   projectEls.count.textContent = `${active.length} активних`;
-  projectEls.empty.hidden = projects.length > 0;
+  projectEls.empty.hidden = projects.length > 0 || projectOverviewSections.length > 0;
   projectEls.completed.hidden = completed.length === 0;
   projectEls.completedCount.textContent = completed.length;
   if (activeProjectId) renderOpenProject();
 }
 
 async function loadProjects() {
-  projects = await projectDb.all();
+  const [records, layout] = await Promise.all([projectDb.all(), settingsDb.projectOverviewSections()]);
+  projects = records;
+  projectOverviewSections = validProjectOverviewSections(layout?.sections) ? layout.sections : [];
   renderProjects();
 }
 
@@ -1192,8 +1349,26 @@ async function reorderSelectedProjectSteps({ beforeId, sectionId = null, movedId
   catch (_error) { diagnostics.error(diagnosticOp, _error); await refresh(); toast("Не вдалося зберегти порядок кроків"); }
 }
 
-async function reorderProjectCards({ selectedIds, beforeId, method }) {
+async function reorderProjectCards({ selectedIds, beforeId, method, sectionId }) {
   const diagnosticOp = diagnostics.start("project.reorder", { beforeProject: beforeId, count: selectedIds.size ?? selectedIds.length, method });
+  if (sectionId !== undefined) {
+    if (projectOverviewSectionsBusy) return;
+    projectOverviewSectionsBusy = true;
+    try {
+      const updated = await diagnostics.bind(diagnosticOp, settingsDb.changeProjectOverviewSections)(
+        (sections, records) => moveProjectOverviewBlock(records, sections, selectedIds, sectionId, beforeId)
+      );
+      projects = updated.projects;
+      projectOverviewSections = updated.sections;
+      diagnostics.observe(diagnosticOp, renderProjects);
+    } catch (error) {
+      diagnostics.error(diagnosticOp, error);
+      toast("Не вдалося перемістити проєкти");
+    } finally {
+      projectOverviewSectionsBusy = false;
+    }
+    return;
+  }
   const reordered = reorderProjectBlock(projects, selectedIds, beforeId);
   const changed = reordered.filter((project, index) => project !== projects[index]);
   if (!changed.length) return;
@@ -1326,6 +1501,71 @@ projectEls.createForm.addEventListener("submit", event => { event.preventDefault
   if (selectedProjectIds.size && container === projectEls.activeList) { toggleProjectSelection(card.dataset.projectId); return; }
   openProject(card.dataset.projectId);
 }));
+document.querySelector("#projects-manage-sections").addEventListener("click", () => openOverviewSectionDialog("manage"));
+document.querySelector("#projects-move-to-section").addEventListener("click", () => openOverviewSectionDialog("move"));
+overviewSelectionMore.addEventListener("click", () => setOverviewSelectionMenu(overviewSelectionMenu.hidden));
+projectEls.overviewSelectionToolbar.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || overviewSelectionMenu.hidden) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setOverviewSelectionMenu(false);
+  overviewSelectionMore.focus();
+});
+document.addEventListener("click", event => {
+  if (!overviewSelectionMenu.hidden && !overviewSelectionMore.contains(event.target) && !overviewSelectionMenu.contains(event.target)) setOverviewSelectionMenu(false);
+});
+document.querySelector("#projects-sections-close").addEventListener("click", () => {
+  if (!projectOverviewSectionsBusy) overviewSectionDialog.close();
+});
+overviewSectionDialog.addEventListener("cancel", event => {
+  if (projectOverviewSectionsBusy) event.preventDefault();
+});
+overviewSectionDialog.addEventListener("close", () => {
+  if (selectedProjectIds.size && !projectEls.overview.hidden) overviewSelectionMore.focus();
+});
+overviewSectionForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const title = overviewSectionName.value.trim();
+  const editedId = editedOverviewSectionId;
+  const section = { id: editedId ?? crypto.randomUUID(), title, collapsed: false, projectIds: [] };
+  const renameOrAdd = sections => editedId
+    ? sections.map(item => item.id === editedId ? { ...item, title } : item)
+    : [...sections, section];
+  if (!title || !validProjectOverviewSections(renameOrAdd(projectOverviewSections))) {
+    overviewSectionError.textContent = title ? "Секція з такою назвою вже є." : "Введіть назву секції.";
+    overviewSectionError.hidden = false;
+    overviewSectionName.focus();
+    return;
+  }
+  if (overviewSectionDialogMode === "move") {
+    await moveOverviewProjects(section.id, section);
+    return;
+  }
+  if (!await changeOverviewSections(sections => editedId && !sections.some(item => item.id === editedId)
+    ? null : renameOrAdd(sections))) return;
+  editedOverviewSectionId = null;
+  renderOverviewSectionDialog();
+  overviewSectionName.focus();
+});
+projectEls.activeList.addEventListener("click", async event => {
+  const header = event.target.closest(".projects-section-heading");
+  if (!header) return;
+  if (!event.target.closest(".list-section-toggle")) return;
+  const id = header.dataset.overviewSectionId;
+  if (await changeOverviewSections(sections => sections.map(section => section.id === id
+    ? { ...section, collapsed: !section.collapsed } : section))) {
+    overviewSectionControl(id, ".list-section-toggle")?.focus({ preventScroll: true });
+  }
+});
+projectEls.activeList.addEventListener("keydown", event => {
+  const handle = event.target.closest(".projects-section-handle");
+  if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  const id = handle.parentElement.dataset.overviewSectionId;
+  const index = projectOverviewSections.findIndex(section => section.id === id);
+  if (event.key === "ArrowUp" && index > 0) reorderOverviewSections(id, projectOverviewSections[index - 1].id);
+  if (event.key === "ArrowDown" && index < projectOverviewSections.length - 1) reorderOverviewSections(id, projectOverviewSections[index + 2]?.id);
+});
 projectEls.overviewSelectionClose.addEventListener("click", clearProjectSelection);
 projectEls.completeSelected.addEventListener("click", completeSelectedProjects);
 projectEls.deleteSelectedProjects.addEventListener("click", deleteSelectedProjects);
@@ -1645,7 +1885,23 @@ enableProjectCardReorder({
   onLongPress: selectProject,
   onSelectOnly: selectOnlyProject,
   getSelectedIds: () => new Set(selectedProjectIds),
+  sectionHeadingKey: "overviewSectionId",
+  groupKey: "overviewSection",
   onReorder: reorderProjectCards
+});
+
+enableProjectCardReorder({
+  container: projectEls.activeList,
+  cardSelector: ".projects-section-heading",
+  handleSelector: ".projects-section-handle",
+  idKey: "overviewSectionId",
+  isSelectionMode: () => true,
+  isSelected: id => draggedOverviewSectionId === id,
+  onSelectOnly: id => { draggedOverviewSectionId = id; },
+  onLongPress: id => { draggedOverviewSectionId = id; },
+  getSelectedIds: () => draggedOverviewSectionId ? new Set([draggedOverviewSectionId]) : new Set(),
+  keyboard: false,
+  onReorder: ({ selectedIds, beforeId }) => reorderOverviewSections([...selectedIds][0], beforeId)
 });
 
 projectEls.taskList.addEventListener("contextmenu", event => {

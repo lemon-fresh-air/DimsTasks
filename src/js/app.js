@@ -1703,10 +1703,36 @@ async function addTask({ deferUpcomingRender = false } = {}) {
   return true;
 }
 
-async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = null, sectionId = null, movedIds = null, method }) {
+async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = null, sectionId = null, movedIds = null, dayGroupDrop = false, method }) {
   const diagnosticOp = diagnostics.start("task.reorder", { count: movedIds?.length ?? selectedTaskIds.size, [beforeType === "group" ? "beforeGroup" : "beforeTask"]: beforeId, section: sectionId, group: groupId, method });
   if (!ensureCurrentDay()) return false;
   const isToday = isDayList();
+  if (isToday && dayGroupDrop) {
+    const screen = activeListId;
+    const date = activePlanDate();
+    try {
+      const stored = await settingsDb.todayLayout(date);
+      if (activeListId !== screen || !ensureCurrentDay()) return false;
+      const next = moveDayPlanTaskBlock(stored, visibleTodayLayoutTasks(date), date, movedIds, groupId, beforeType, beforeId);
+      if (JSON.stringify([next.groups, next.items]) === JSON.stringify([stored.groups, stored.items])) return false;
+      await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(stored, next, date);
+      if (activeListId === screen && ensureCurrentDay()) {
+        todayLayout = next;
+        renderCurrentTasks();
+      }
+      return true;
+    } catch (error) {
+      diagnostics.error(diagnosticOp, error);
+      if (activeListId === screen && ensureCurrentDay()) {
+        await syncTodayLayout().catch(() => {});
+        if (activeListId === screen) {
+          renderCurrentTasks();
+          toast("Не вдалося перемістити завдання");
+        }
+      }
+      return false;
+    }
+  }
   if (isToday && todayLayout?.groups?.length) {
     if (!groupId) {
       try {
@@ -4076,7 +4102,8 @@ enableTaskGestures({
     : isDayList() && todayLayout?.groups?.length
     ? row.parentElement === els.list || Boolean(row.parentElement?.classList.contains("today-group-tasks"))
     : row.parentElement === els.list,
-  sectionDragEnabled: () => activeList()?.kind === "regular" && sections.some(section => section.listId === activeListId)
+  sectionDragEnabled: () => activeList()?.kind === "regular" && sections.some(section => section.listId === activeListId),
+  dayGroupDragEnabled: () => isDayList() && Boolean(todayLayout?.groups?.length)
 });
 enableTaskGestures({
   container: upcoming.feed,
