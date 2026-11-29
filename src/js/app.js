@@ -4112,7 +4112,7 @@ enableTaskGestures({
   canAddToday: () => false,
   isSelectionMode: () => selectedTaskIds.size > 0
 });
-enableTodayGroupReordering({ isSelected: id => selectedTodayGroupIds.has(id), onSelect: selectTodayGroup, onReorder: reorderSelectedTodayGroup });
+enableGroupReordering({ container: els.list, isSelected: id => selectedTodayGroupIds.has(id), onSelect: selectTodayGroup, onReorder: reorderSelectedTodayGroup });
 let appServiceWorkerRegistration = null;
 let lastAppUpdateCheck = 0;
 

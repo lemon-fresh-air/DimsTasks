@@ -572,13 +572,15 @@ body.main-menu-open,body.settings-open,body.list-editor-open { overflow:hidden; 
 .projects-section-heading .list-section-toggle::before { content:""; width:7px; height:7px; margin:0 4px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg); }
 .projects-section-heading .list-section-toggle[aria-expanded="true"]::before { transform:rotate(45deg); }
 .projects-section-heading .list-section-label { flex:1; }
+.projects-section-heading .list-section-toggle { touch-action:pan-y; }
+.projects-section-heading.selected .list-section-toggle[aria-expanded="false"] { touch-action:none; cursor:grab; }
+.projects-section-heading.selected { border-radius:10px; background:var(--selected); }
+.drag-preview .projects-section-heading { margin:0; }
 .projects-section-heading.drag-source { display:none; }
 .projects-section-heading.drag-over { border-radius:10px; background:var(--selected); }
 #active-projects.projects-card-section-dragging { position:relative; padding-block-start:36px; }
 #active-projects.projects-card-section-dragging::before { content:attr(data-root-drop-label); position:absolute; inset:0 0 auto; min-height:32px; display:grid; place-items:center; border:1px dashed var(--line); border-radius:10px; color:var(--muted); font-size:.86rem; pointer-events:none; }
-.projects-section-button,.projects-section-handle { min-width:44px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
-.projects-section-handle { touch-action:none; cursor:grab; }
-.projects-section-handle[hidden] { display:none; }
+.projects-section-button { min-width:44px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
 #projects-selection-menu { z-index:25; top:54px; right:0; }
 #projects-selection-menu button { min-height:44px; padding:8px 12px; border:0; border-radius:10px; background:var(--control); color:var(--text); text-align:left; font:inherit; }
 .projects-section-management-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }

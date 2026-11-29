@@ -209,13 +209,8 @@ function renderOverviewProjectSections(active) {
     count.className = "list-section-count";
     count.textContent = members.length;
     toggle.append(title, count);
-    const handle = document.createElement("button");
-    handle.type = "button";
-    handle.className = "projects-section-handle";
-    handle.textContent = "↕";
-    handle.setAttribute("aria-label", `Змінити порядок секції «${section.title}»`);
-    handle.hidden = projectOverviewSections.length < 2;
-    heading.append(toggle, handle);
+    heading.classList.toggle("selected", draggedOverviewSectionId === section.id && section.collapsed);
+    heading.append(toggle);
     container.append(heading);
     if (!section.collapsed) for (const project of members) {
       renderProjectCard(project, container);
@@ -309,6 +304,23 @@ async function moveOverviewProjects(targetId, newSection = null) {
   document.querySelector("#projects-manage-sections").focus();
 }
 
+async function selectOverviewSectionForReorder(id) {
+  const section = projectOverviewSections.find(item => item.id === id);
+  if (!section || projectOverviewSections.length < 2 || projectOverviewSectionsBusy) return false;
+  draggedOverviewSectionId = id;
+  if (!section.collapsed) {
+    const saved = await changeOverviewSections(sections => sections.map(item => item.id === id
+      ? { ...item, collapsed: true } : item));
+    if (!saved) {
+      draggedOverviewSectionId = null;
+      return false;
+    }
+  } else {
+    renderProjects();
+  }
+  return true;
+}
+
 async function reorderOverviewSections(sectionId, beforeId) {
   if (sectionId === beforeId) return;
   await changeOverviewSections(sections => {
@@ -319,7 +331,7 @@ async function reorderOverviewSections(sectionId, beforeId) {
     updated.splice(index < 0 ? updated.length : index, 0, section);
     return updated;
   });
-  overviewSectionControl(sectionId, ".projects-section-handle")?.focus({ preventScroll: true });
+  overviewSectionControl(sectionId, ".list-section-toggle")?.focus({ preventScroll: true });
 }
 
 function overviewSectionControl(id, selector) {
@@ -1552,20 +1564,17 @@ projectEls.activeList.addEventListener("click", async event => {
   if (!header) return;
   if (!event.target.closest(".list-section-toggle")) return;
   const id = header.dataset.overviewSectionId;
+  if (projectEls.activeList.dataset.suppressGroupClick === id) {
+    delete projectEls.activeList.dataset.suppressGroupClick;
+    return;
+  }
+  draggedOverviewSectionId = null;
   if (await changeOverviewSections(sections => sections.map(section => section.id === id
     ? { ...section, collapsed: !section.collapsed } : section))) {
     overviewSectionControl(id, ".list-section-toggle")?.focus({ preventScroll: true });
   }
 });
-projectEls.activeList.addEventListener("keydown", event => {
-  const handle = event.target.closest(".projects-section-handle");
-  if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-  event.preventDefault();
-  const id = handle.parentElement.dataset.overviewSectionId;
-  const index = projectOverviewSections.findIndex(section => section.id === id);
-  if (event.key === "ArrowUp" && index > 0) reorderOverviewSections(id, projectOverviewSections[index - 1].id);
-  if (event.key === "ArrowDown" && index < projectOverviewSections.length - 1) reorderOverviewSections(id, projectOverviewSections[index + 2]?.id);
-});
+
 projectEls.overviewSelectionClose.addEventListener("click", clearProjectSelection);
 projectEls.completeSelected.addEventListener("click", completeSelectedProjects);
 projectEls.deleteSelectedProjects.addEventListener("click", deleteSelectedProjects);
@@ -1890,18 +1899,14 @@ enableProjectCardReorder({
   onReorder: reorderProjectCards
 });
 
-enableProjectCardReorder({
+enableGroupReordering({
   container: projectEls.activeList,
-  cardSelector: ".projects-section-heading",
-  handleSelector: ".projects-section-handle",
-  idKey: "overviewSectionId",
-  isSelectionMode: () => true,
+  toggleSelector: ".projects-section-heading .list-section-toggle",
+  groupKey: "overviewSectionId",
+  includeTasks: false,
   isSelected: id => draggedOverviewSectionId === id,
-  onSelectOnly: id => { draggedOverviewSectionId = id; },
-  onLongPress: id => { draggedOverviewSectionId = id; },
-  getSelectedIds: () => draggedOverviewSectionId ? new Set([draggedOverviewSectionId]) : new Set(),
-  keyboard: false,
-  onReorder: ({ selectedIds, beforeId }) => reorderOverviewSections([...selectedIds][0], beforeId)
+  onSelect: selectOverviewSectionForReorder,
+  onReorder: (_type, beforeId, id) => reorderOverviewSections(id, beforeId)
 });
 
 projectEls.taskList.addEventListener("contextmenu", event => {
