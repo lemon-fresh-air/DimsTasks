@@ -359,7 +359,7 @@
       </details>
       <button id="clear-data-open" class="settings-row clear-data-open" type="button" aria-haspopup="dialog" aria-controls="clear-data-dialog"><span class="trash-icon" aria-hidden="true"></span><span class="settings-copy"><strong>Очистити дані</strong><small>Завдання, списки, проєкти й налаштування</small></span><span aria-hidden="true">›</span></button>
     </div>
-    <p class="settings-version"><span>Версія 0.36.3 · 1 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.37 · 1 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -686,7 +686,7 @@
 <button id="global-search-return" type="button" hidden><span class="back-icon" aria-hidden="true"></span> До результатів пошуку</button>
 <dialog id="global-search" aria-labelledby="global-search-label">
   <header class="project-screen-header">
-    <button id="global-search-close" class="editor-back" type="button" aria-label="Назад"><span aria-hidden="true"></span></button>
+    <button id="global-search-close" class="editor-back" type="button" aria-label="Закрити пошук"><span aria-hidden="true"></span></button>
     <h2 id="global-search-label">Пошук</h2>
   </header>
   <div class="global-search-field">
@@ -702,6 +702,7 @@
   <label class="global-search-completed"><input id="global-search-completed" type="checkbox"> Показати завершені</label>
   <div class="global-search-scroll">
     <p id="global-search-status" role="status">Введіть щонайменше дві літери або цифри.</p>
+    <button id="global-search-create-task" class="menu-icon-action add-list-action" type="button" hidden><span class="add-list-icon" aria-hidden="true"></span><span class="menu-action-label">Створити завдання</span></button>
     <ul id="global-search-results"></ul>
     <button id="global-search-more" type="button" hidden>Показати ще</button>
   </div>

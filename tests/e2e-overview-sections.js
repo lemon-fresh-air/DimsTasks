@@ -61,11 +61,17 @@ const { openTestApp } = require("./e2e-helper");
     await card.waitFor();
     assert.deepEqual(await order(), ["two", "one"]);
 
+    await page.locator("#active-projects").evaluate(list =>
+      Promise.allSettled(list.getAnimations({ subtree: true }).map(animation => animation.finished)));
+    const headingTops = () => headers.evaluateAll(items => items.map(item => item.getBoundingClientRect().top));
+    const initialTops = await headingTops();
     const source = await point(card);
     const destination = await point(second);
     await page.mouse.move(source.x, source.y);
     await page.mouse.down();
     await page.mouse.move(destination.x, destination.y, { steps: 8 });
+    await page.locator(".project-drop-marker").waitFor();
+    assert.deepEqual(await headingTops(), initialTops);
     await page.mouse.up();
     await page.locator('#active-projects [data-overview-section="two"]').waitFor();
     assert.equal(await card.count(), 1);

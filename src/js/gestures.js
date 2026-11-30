@@ -759,31 +759,8 @@ function enableGroupReordering({ container, isSelected, onSelect, onReorder,
 function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds, onReorder, cardSelector = ".project-card", idKey = "projectId", scrollElement = window, requireSelectionForDrag = false, handleSelector = null, insertionSelector = null, groupKey = null, sectionHeadingKey = null, keyboard = true }) {
   let gesture = null;
   let savingSectionDrop = false;
-  const shifts = new Map();
-
-  function captureSectionPositions(selectedIds) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return new Map();
-    return new Map([...container.children]
-      .filter(item => item.dataset[sectionHeadingKey] ||
-        item.dataset[idKey] && !item.classList.contains("drag-source") && !selectedIds?.has(item.dataset[idKey]))
-      .map(item => [item, item.getBoundingClientRect().top]));
-  }
-
-  function animateSectionPositions(previous) {
-    for (const animation of shifts.values()) animation.cancel();
-    shifts.clear();
-    const offsets = [...previous].map(([item, top]) => [item, top - item.getBoundingClientRect().top]);
-    for (const [item, offset] of offsets) {
-      if (Math.abs(offset) <= 1) continue;
-      shifts.set(item, item.animate([
-        { transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }
-      ], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" }));
-    }
-  }
 
   function cleanup(finished) {
-    for (const animation of shifts.values()) animation.cancel();
-    shifts.clear();
     clearTimeout(finished.longPressTimer);
     cancelAnimationFrame(finished.followFrame);
     cancelAnimationFrame(finished.scrollFrame);
@@ -791,15 +768,14 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     finished.placeholder?.remove();
     (finished.cards || [finished.card]).forEach(card => card?.classList.remove("drag-source", "lifted"));
     finished.dropHeading?.classList.remove("drag-over");
-    container.classList.remove("dragging", "projects-card-section-dragging");
+    container.classList.remove("dragging", "projects-card-section-dragging", "projects-card-root-drop");
   }
 
   function updateInsertion(clientY) {
     if (gesture.sectionHeadings.length) {
-      const placeholder = gesture.placeholder.getBoundingClientRect();
-      if (clientY >= placeholder.top && clientY < placeholder.bottom) return;
+      const origin = gesture.card.getBoundingClientRect();
+      if (!gesture.moved && clientY >= origin.top && clientY < origin.bottom) return;
       const headings = gesture.sectionHeadings;
-      // Use layout positions so in-flight animations do not move the drop thresholds.
       const containerTop = container.getBoundingClientRect().top + container.clientTop;
       const pointerY = clientY - containerTop;
       const heading = headings.findLast(item => pointerY >= item.offsetTop);
@@ -809,17 +785,17 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
       const before = candidates.find(card => pointerY < card.offsetTop + card.offsetHeight / 2);
       const beforeId = before?.dataset[idKey] ?? null;
       if (sectionId === gesture.dropSectionId && beforeId === gesture.lastBeforeId) return;
-      const previous = captureSectionPositions();
       const nextHeading = headings[heading ? headings.indexOf(heading) + 1 : 0];
-      if (before || nextHeading) (before || nextHeading).before(gesture.placeholder);
-      else container.append(gesture.placeholder);
+      const anchor = before || nextHeading;
+      const insertionTop = anchor ? anchor.offsetTop - 4 : container.clientHeight - 3;
+      gesture.placeholder.style.top = `${Math.max(0, insertionTop)}px`;
+      gesture.placeholder.hidden = false;
       gesture.dropHeading?.classList.remove("drag-over");
       heading?.classList.add("drag-over");
       gesture.dropHeading = heading;
       gesture.dropSectionId = sectionId;
       gesture.lastBeforeId = beforeId;
       gesture.moved = true;
-      animateSectionPositions(previous);
       return;
     }
     const candidates = [...container.children].filter(card => card.dataset[idKey] && !gesture.selectedIds.has(card.dataset[idKey])
@@ -880,13 +856,18 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
     if (!cards.length) return;
     container.setPointerCapture(event.pointerId);
     const rect = gesture.card.getBoundingClientRect();
-    const gap = Number.parseFloat(getComputedStyle(container).rowGap) || 0;
-    const totalHeight = cards.reduce((sum, card) => sum + card.getBoundingClientRect().height, 0) + gap * (cards.length - 1);
     const placeholder = document.createElement("div");
-    placeholder.className = "project-drag-placeholder";
-    placeholder.style.height = `${totalHeight}px`;
-    const previous = sectionHeadings.length ? captureSectionPositions(selectedIds) : null;
-    cards[0].before(placeholder);
+    if (sectionHeadings.length) {
+      placeholder.className = "project-drop-marker";
+      placeholder.hidden = true;
+      container.append(placeholder);
+    } else {
+      const gap = Number.parseFloat(getComputedStyle(container).rowGap) || 0;
+      const totalHeight = cards.reduce((sum, card) => sum + card.getBoundingClientRect().height, 0) + gap * (cards.length - 1);
+      placeholder.className = "project-drag-placeholder";
+      placeholder.style.height = `${totalHeight}px`;
+      cards[0].before(placeholder);
+    }
     const preview = document.createElement("div");
     preview.className = "project-drag-preview";
     preview.style.width = `${rect.width}px`;
@@ -906,10 +887,12 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
       lastY: event.clientY
     };
     container.classList.add("dragging");
-    if (sectionHeadings.length && ![...container.children].some(card => card.dataset[idKey] && !card.dataset[groupKey] && !selectedIds.has(card.dataset[idKey]))) {
+    if (sectionHeadings.length) {
       container.classList.add("projects-card-section-dragging");
+      if (![...container.children].some(card => card.dataset[idKey] && !card.dataset[groupKey] && !selectedIds.has(card.dataset[idKey]))) {
+        container.classList.add("projects-card-root-drop");
+      }
     }
-    if (previous) animateSectionPositions(previous);
     gesture.followFrame = requestAnimationFrame(renderPreview);
     gesture.scrollFrame = requestAnimationFrame(autoScroll);
   }
@@ -986,9 +969,7 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
       try {
         await onReorder({ selectedIds, beforeId, method: "drag", sectionId: finished.dropSectionId });
       } finally {
-        const previous = captureSectionPositions();
         cleanup(finished);
-        animateSectionPositions(previous);
         savingSectionDrop = false;
       }
       return;

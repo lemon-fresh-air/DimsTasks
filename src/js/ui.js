@@ -940,7 +940,7 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
   const groupSelection = selectedGroupIds.size > 0;
   const selectionMode = selectedIds.size > 0 || groupSelection;
   const groupedToday = contextList?.kind === "today" && layout?.groups?.length > 0;
-  const animateSelectionShift = groupedToday && selectionMode !== els.list.classList.contains("selection-mode")
+  const animateSelectionShift = selectionMode !== els.list.classList.contains("selection-mode")
     && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const taskSection = animateSelectionShift ? els.list.closest(".task-section") : null;
   const previousSectionTop = taskSection?.getBoundingClientRect().top;

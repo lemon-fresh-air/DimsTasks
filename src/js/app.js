@@ -2106,6 +2106,7 @@ const globalSearch = {
   completed: document.querySelector("#global-search-completed"),
   results: document.querySelector("#global-search-results"),
   status: document.querySelector("#global-search-status"),
+  createTask: document.querySelector("#global-search-create-task"),
   more: document.querySelector("#global-search-more"),
   destinationPicker: document.querySelector("#global-search-destination"),
   returnButton: document.querySelector("#global-search-return"),
@@ -2198,6 +2199,7 @@ function updateGlobalSearch({ reset = false, invalidate = false, diagnosticOp = 
   globalSearch.results.replaceChildren(...rows);
   globalSearch.status.textContent = !ready ? "Введіть щонайменше дві літери або цифри."
     : results.length ? `Знайдено: ${results.length}` : "Нічого не знайдено.";
+  globalSearch.createTask.hidden = !quickToday || !ready || results.length > 0;
   globalSearch.more.hidden = results.length <= globalSearch.limit;
   if (diagnosticOp) diagnostics.capture("view.observed", diagnosticOp, { count: results.length, filterActive: ready });
   if (focused) {
@@ -2345,6 +2347,13 @@ for (const button of document.querySelectorAll("[data-open-search]")) button.add
   recordMobileNavigation();
 });
 globalSearch.close.addEventListener("click", closeGlobalSearch);
+globalSearch.createTask.addEventListener("click", () => {
+  updateGlobalSearch();
+  if (globalSearch.createTask.hidden || !ensureCurrentDay()) return;
+  const title = globalSearch.input.value.trim();
+  closeGlobalSearch();
+  openQuickTask({ kind: "today" }, title);
+});
 globalSearch.scroll.addEventListener("scroll", () => {
   globalSearch.results.querySelector(".global-search-action-menu:popover-open")?.hidePopover();
 });
@@ -3731,9 +3740,10 @@ window.addEventListener("resize", syncKeyboardDialogs);
 window.visualViewport?.addEventListener("resize", syncQuickTaskViewport);
 window.visualViewport?.addEventListener("scroll", syncQuickTaskViewport);
 window.addEventListener("resize", syncQuickTaskViewport);
-function openQuickTask(target) {
+function openQuickTask(target, title = "") {
   quickTaskTarget = target;
   els.quickTaskForm.reset();
+  els.quickTaskTitle.value = title;
   els.quickTaskBackdrop.hidden = false;
   syncQuickTaskViewport();
   els.quickTaskTitle.focus();
@@ -3764,6 +3774,10 @@ els.quickTaskForm.addEventListener("submit", async event => {
   const target = quickTaskTarget;
   if (!title) { diagnostics.capture("operation.rejected", diagnosticOp); els.quickTaskTitle.focus(); return; }
   if (!target) return;
+  if (target.kind === "today" && (!ensureCurrentDay() || activeListId !== TODAY_LIST_ID)) {
+    closeQuickTask();
+    return;
+  }
   if (target.kind === "group" && (!ensureCurrentDay() || !isDayList() || !todayLayout?.groups.some(group => group.id === target.id))) {
     closeQuickTask();
     toast("Група або дата змінилася. Спробуйте ще раз");
@@ -3781,8 +3795,9 @@ els.quickTaskForm.addEventListener("submit", async event => {
     if (target.kind === "project-section") {
       await addProjectStep(title, { sectionId: target.sectionId, description: els.quickTaskDescription.value.trim() });
     } else {
-      const date = target.kind === "group" ? activePlanDate() : null;
-      const task = createTask({ listId: target.kind === "group" ? validTodayDefaultListId() : target.listId,
+      const fromDayPlan = target.kind === "today" || target.kind === "group";
+      const date = fromDayPlan ? activePlanDate() : null;
+      const task = createTask({ listId: fromDayPlan ? validTodayDefaultListId() : target.listId,
         sectionId: target.kind === "list-section" ? target.sectionId : null, title,
         description: els.quickTaskDescription.value.trim(),
         ...(date && activeListId === TODAY_LIST_ID ? todayTaskDates(date, todayTaskCreationMode) : { dueDate: date }),
