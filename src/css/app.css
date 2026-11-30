@@ -580,6 +580,7 @@ body.main-menu-open,body.settings-open,body.list-editor-open { overflow:hidden; 
 .projects-overview.selection-mode .project-card.selected { background:var(--selected); box-shadow:inset 4px 0 0 var(--accent); }
 .projects-overview.selection-mode .completed-projects { visibility:hidden; }
 .project-grid.dragging { overflow:visible; }
+#active-projects.dragging { position:relative; overflow-anchor:none; }
 .projects-section-heading { margin:14px 0 0; padding-inline:10px; }
 .projects-section-heading .list-section-toggle::before { content:""; width:7px; height:7px; margin:0 4px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(-45deg); }
 .projects-section-heading .list-section-toggle[aria-expanded="true"]::before { transform:rotate(45deg); }
@@ -590,7 +591,7 @@ body.main-menu-open,body.settings-open,body.list-editor-open { overflow:hidden; 
 .drag-preview .projects-section-heading { margin:0; }
 .projects-section-heading.drag-source { display:none; }
 .projects-section-heading.drag-over { border-radius:10px; background:var(--selected); }
-#active-projects.projects-card-section-dragging { position:relative; padding-block-start:36px; }
+#active-projects.projects-card-section-dragging { padding-block-start:36px; }
 #active-projects.projects-card-section-dragging::before { content:attr(data-root-drop-label); position:absolute; inset:0 0 auto; min-height:32px; display:grid; place-items:center; border:1px dashed var(--line); border-radius:10px; color:var(--muted); font-size:.86rem; pointer-events:none; }
 .projects-section-button { min-width:44px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; cursor:pointer; }
 #projects-selection-menu { z-index:25; top:54px; right:0; }
