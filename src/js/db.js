@@ -688,6 +688,11 @@ const settingsDb = {
     return settings?.projectPreview === true;
   },
   setProjectPreview: enabled => updateWorkflowSettings({ projectPreview: enabled === true }),
+  showCompletedProjects: async () => {
+    const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
+    return settings?.showCompletedProjects === true;
+  },
+  setShowCompletedProjects: enabled => updateWorkflowSettings({ showCompletedProjects: enabled === true }),
   setReturnOverdueToInbox: enabled => updateWorkflowSettings({ returnOverdueToInbox: enabled === true }),
   startScreen: async () => {
     const settings = await appDb.get("settings", NAVIGATION_SETTINGS_ID);

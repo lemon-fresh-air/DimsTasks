@@ -6,6 +6,7 @@ let activeListId = INBOX_LIST_ID;
 let todayDefaultListId = INBOX_LIST_ID;
 let returnOverdueToInbox = false;
 let projectPreview = false;
+let showCompletedProjects = false;
 let todayTaskCreationMode = "sun";
 let startScreen = "inbox";
 let manualTheme = "light";
@@ -414,6 +415,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   todayDefaultListId = await settingsDb.todayListId() || INBOX_LIST_ID;
   returnOverdueToInbox = await settingsDb.returnOverdueToInbox();
   projectPreview = await settingsDb.projectPreview();
+  showCompletedProjects = await settingsDb.showCompletedProjects();
   todayTaskCreationMode = await settingsDb.todayTaskCreationMode();
   startScreen = await settingsDb.startScreen();
   calendarRangeMode = await settingsDb.calendarRange();
@@ -423,6 +425,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   await loadBackupDirectory();
   els.returnOverdueToggle.checked = returnOverdueToInbox;
   els.projectPreviewToggle.checked = projectPreview;
+  els.showCompletedProjectsToggle.checked = showCompletedProjects;
   els.todayTaskCreationSelect.value = todayTaskCreationMode;
   els.startScreenSelect.value = startScreen;
   els.calendarRangeSelect.value = calendarRangeMode;
@@ -3076,6 +3079,22 @@ els.todayTaskCreationSelect.addEventListener("change", async () => {
     toast("Не вдалося зберегти налаштування");
   } finally { select.disabled = false; }
 });
+els.showCompletedProjectsToggle.addEventListener("change", async () => {
+  const toggle = els.showCompletedProjectsToggle;
+  const enabled = toggle.checked;
+  toggle.disabled = true;
+  try {
+    await settingsDb.setShowCompletedProjects(enabled);
+    showCompletedProjects = enabled;
+    renderProjects();
+  } catch {
+    toggle.checked = showCompletedProjects;
+    toast("Не вдалося зберегти налаштування");
+  } finally {
+    toggle.disabled = false;
+  }
+});
+
 els.projectPreviewToggle.addEventListener("change", async () => {
   const diagnosticOp = diagnostics.start("settings.project_preview_toggle");
   const previous = projectPreview;

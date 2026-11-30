@@ -184,6 +184,7 @@ const els = {
   themeLabel: document.querySelector("#theme-label"),
   returnOverdueToggle: document.querySelector("#return-overdue-toggle"),
   projectPreviewToggle: document.querySelector("#project-preview-toggle"),
+  showCompletedProjectsToggle: document.querySelector("#show-completed-projects-toggle"),
   todayTaskCreationSelect: document.querySelector("#today-task-creation-select"),
   startScreenSelect: document.querySelector("#start-screen-select"),
   calendarRangeSelect: document.querySelector("#calendar-range-select"),

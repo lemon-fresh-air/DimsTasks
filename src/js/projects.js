@@ -224,13 +224,41 @@ function setOverviewSelectionMenu(open) {
   overviewSelectionMore.setAttribute("aria-expanded", String(open));
 }
 
-async function changeOverviewSections(transform) {
+function overviewProjectPositions() {
+  const positions = new Map();
+  for (const item of [...projectEls.activeList.children, projectEls.completed]) {
+    const key = item.dataset.projectId ? `project:${item.dataset.projectId}`
+      : item.dataset.overviewSectionId ? `section:${item.dataset.overviewSectionId}` : item;
+    positions.set(key, { item, top: item.getBoundingClientRect().top });
+  }
+  return positions;
+}
+
+function animateOverviewProjectToggle(previous) {
+  const options = { duration: 200, easing: "ease-out" };
+  for (const [key, { item, top }] of overviewProjectPositions()) {
+    const old = previous.get(key);
+    if (!old) {
+      item.animate([{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "translateY(0)" }], options);
+      continue;
+    }
+    const offset = old.top - top;
+    if (Math.abs(offset) > 1) {
+      item.animate([{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }], options);
+    }
+  }
+}
+
+async function changeOverviewSections(transform, animateToggle = false) {
   if (projectOverviewSectionsBusy) return false;
   projectOverviewSectionsBusy = true;
   try {
     const updated = await settingsDb.changeProjectOverviewSections(sections => ({ sections: transform(sections) }));
+    const positions = animateToggle && !matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? overviewProjectPositions() : null;
     projectOverviewSections = updated.sections;
     renderProjects();
+    if (positions) animateOverviewProjectToggle(positions);
     return true;
   } catch (error) {
     if (overviewSectionDialog.open) {
@@ -358,7 +386,7 @@ function renderProjects() {
   projectEls.overviewSelectionCount.textContent = `Вибрано: ${selectedProjectIds.size}`;
   projectEls.count.textContent = `${active.length} активних`;
   projectEls.empty.hidden = projects.length > 0 || projectOverviewSections.length > 0;
-  projectEls.completed.hidden = completed.length === 0;
+  projectEls.completed.hidden = !showCompletedProjects || completed.length === 0;
   projectEls.completedCount.textContent = completed.length;
   if (activeProjectId) renderOpenProject();
 }
@@ -1570,7 +1598,7 @@ projectEls.activeList.addEventListener("click", async event => {
   }
   draggedOverviewSectionId = null;
   if (await changeOverviewSections(sections => sections.map(section => section.id === id
-    ? { ...section, collapsed: !section.collapsed } : section))) {
+    ? { ...section, collapsed: !section.collapsed } : section), true)) {
     overviewSectionControl(id, ".list-section-toggle")?.focus({ preventScroll: true });
   }
 });
@@ -1887,6 +1915,14 @@ enableTaskGestures({
   requireSelectionForDrag: true
 });
 
+for (const type of ["selectstart", "contextmenu", "dragstart"]) {
+  projectEls.activeList.addEventListener(type, event => {
+    const target = event.target;
+    if (target instanceof Element &&
+        target.closest(".project-card, .projects-section-heading .list-section-toggle") &&
+        !target.closest("input, textarea, [contenteditable]")) event.preventDefault();
+  });
+}
 enableProjectCardReorder({
   container: projectEls.activeList,
   isSelectionMode: () => selectedProjectIds.size > 0,
