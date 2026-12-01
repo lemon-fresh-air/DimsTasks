@@ -359,7 +359,7 @@
       </details>
       <button id="clear-data-open" class="settings-row clear-data-open" type="button" aria-haspopup="dialog" aria-controls="clear-data-dialog"><span class="trash-icon" aria-hidden="true"></span><span class="settings-copy"><strong>Очистити дані</strong><small>Завдання, списки, проєкти й налаштування</small></span><span aria-hidden="true">›</span></button>
     </div>
-    <p class="settings-version"><span>Версія 0.37 · 1 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.37.1 · 1 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -643,13 +643,16 @@
   </section>
 </div>
 <dialog id="projects-sections-dialog" class="project-settings-dialog section-dialog" aria-labelledby="projects-sections-title">
-  <header><h3 id="projects-sections-title"></h3><button id="projects-sections-close" type="button">Закрити</button></header>
+  <header><h3 id="projects-sections-title"></h3><button id="projects-sections-close" type="button" autofocus>Закрити</button></header>
   <div id="projects-section-options" class="project-section-options"></div>
-  <form id="projects-section-form">
+  <form id="projects-section-form" novalidate>
     <label for="projects-section-name" id="projects-section-label">Нова секція</label>
     <input id="projects-section-name" maxlength="80" required autocomplete="off" aria-describedby="projects-section-error">
     <p id="projects-section-error" class="form-error" role="alert" hidden></p>
-    <button class="primary-action" type="submit">Зберегти</button>
+    <div class="projects-section-form-actions">
+      <button id="projects-section-rename-cancel" type="button" hidden>Скасувати</button>
+      <button id="projects-section-submit" class="primary-action" type="submit">Створити секцію</button>
+    </div>
   </form>
 </dialog>
 <dialog id="duplicate-task-dialog" class="project-settings-dialog" aria-labelledby="duplicate-task-title">

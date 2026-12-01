@@ -599,8 +599,11 @@ body.main-menu-open,body.settings-open,body.list-editor-open { overflow:hidden; 
 #projects-selection-menu { z-index:25; top:54px; right:0; }
 #projects-selection-menu button { min-height:44px; padding:8px 12px; border:0; border-radius:10px; background:var(--control); color:var(--text); text-align:left; font:inherit; }
 .projects-section-management-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; }
-#projects-section-form { margin-top:16px; }
-#projects-section-options:empty + #projects-section-form { margin-top:0; }
+#projects-section-form + #projects-section-options:not(:empty),
+#projects-section-options:not(:empty) + #projects-section-form { margin-top:16px; }
+.projects-section-form-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.projects-section-form-actions .primary-action { flex:1 1 auto; }
+#projects-section-rename-cancel { min-height:44px; padding:8px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:var(--text); font:inherit; }
 .project-card.lifted { transform:translateY(-2px); box-shadow:var(--shadow-raised); }
 .project-card.drag-source { display:none; }
 .project-drag-placeholder { border-radius:20px; background:color-mix(in srgb,var(--accent) 9%,var(--surface)); box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent); opacity:.8; }

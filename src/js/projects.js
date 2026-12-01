@@ -184,6 +184,9 @@ const overviewSectionForm = document.querySelector("#projects-section-form");
 const overviewSectionOptions = document.querySelector("#projects-section-options");
 const overviewSectionName = document.querySelector("#projects-section-name");
 const overviewSectionError = document.querySelector("#projects-section-error");
+const overviewSectionSubmit = document.querySelector("#projects-section-submit");
+const overviewSectionRenameCancel = document.querySelector("#projects-section-rename-cancel");
+const overviewSectionClose = document.querySelector("#projects-sections-close");
 const overviewSelectionMore = document.querySelector("#projects-selection-more");
 const overviewSelectionMenu = document.querySelector("#projects-selection-menu");
 
@@ -275,8 +278,13 @@ function renderOverviewSectionDialog() {
   const moving = overviewSectionDialogMode === "move";
   const edited = projectOverviewSections.find(section => section.id === editedOverviewSectionId);
   document.querySelector("#projects-sections-title").textContent = moving ? "Перемістити в секцію" : "Секції проєктів";
-  document.querySelector("#projects-section-label").textContent = edited ? "Назва секції" : "Нова секція";
+  document.querySelector("#projects-section-label").textContent = edited ? "Перейменування секції" : "Нова секція";
+  overviewSectionSubmit.textContent = edited ? "Зберегти назву" : moving ? "Створити й перемістити" : "Створити секцію";
+  overviewSectionRenameCancel.hidden = !edited;
+  if (moving) overviewSectionOptions.after(overviewSectionForm);
+  else overviewSectionOptions.before(overviewSectionForm);
   overviewSectionName.value = edited?.title ?? "";
+  overviewSectionName.removeAttribute("aria-invalid");
   overviewSectionError.hidden = true;
   overviewSectionOptions.replaceChildren();
   const addOption = (title, action, parent = overviewSectionOptions) => {
@@ -284,7 +292,7 @@ function renderOverviewSectionDialog() {
     button.type = "button";
     button.textContent = title;
     button.addEventListener("click", action);
-    parent.append(button);
+    return parent.appendChild(button);
   };
   if (moving) addOption("Без секції", () => moveOverviewProjects(null));
   for (const section of projectOverviewSections) {
@@ -294,17 +302,19 @@ function renderOverviewSectionDialog() {
     }
     const row = document.createElement("div");
     row.className = "projects-section-management-row";
-    addOption(section.title, () => {
+    const rename = addOption(section.title, () => {
       editedOverviewSectionId = section.id;
       renderOverviewSectionDialog();
+      overviewSectionName.focus();
       overviewSectionName.select();
     }, row);
-    row.firstElementChild.setAttribute("aria-label", `Перейменувати секцію «${section.title}»`);
+    rename.dataset.renameSection = section.id;
+    rename.setAttribute("aria-label", `Перейменувати секцію «${section.title}»`);
     addOption("Розпустити", async () => {
       if (!await changeOverviewSections(sections => sections.filter(item => item.id !== section.id))) return;
       if (editedOverviewSectionId === section.id) editedOverviewSectionId = null;
       renderOverviewSectionDialog();
-      overviewSectionName.focus();
+      overviewSectionClose.focus();
     }, row);
     row.lastElementChild.setAttribute("aria-label", `Розпустити секцію «${section.title}»`);
     overviewSectionOptions.append(row);
@@ -1554,7 +1564,7 @@ projectEls.overviewSelectionToolbar.addEventListener("keydown", event => {
 document.addEventListener("click", event => {
   if (!overviewSelectionMenu.hidden && !overviewSelectionMore.contains(event.target) && !overviewSelectionMenu.contains(event.target)) setOverviewSelectionMenu(false);
 });
-document.querySelector("#projects-sections-close").addEventListener("click", () => {
+overviewSectionClose.addEventListener("click", () => {
   if (!projectOverviewSectionsBusy) overviewSectionDialog.close();
 });
 overviewSectionDialog.addEventListener("cancel", event => {
@@ -1562,6 +1572,18 @@ overviewSectionDialog.addEventListener("cancel", event => {
 });
 overviewSectionDialog.addEventListener("close", () => {
   if (selectedProjectIds.size && !projectEls.overview.hidden) overviewSelectionMore.focus();
+});
+overviewSectionRenameCancel.addEventListener("click", () => {
+  if (projectOverviewSectionsBusy) return;
+  const sectionId = editedOverviewSectionId;
+  editedOverviewSectionId = null;
+  renderOverviewSectionDialog();
+  const rename = overviewSectionOptions.querySelector(`[data-rename-section="${CSS.escape(sectionId)}"]`);
+  (rename ?? overviewSectionClose).focus();
+});
+overviewSectionName.addEventListener("input", () => {
+  overviewSectionName.removeAttribute("aria-invalid");
+  overviewSectionError.hidden = true;
 });
 overviewSectionForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -1574,6 +1596,7 @@ overviewSectionForm.addEventListener("submit", async event => {
   if (!title || !validProjectOverviewSections(renameOrAdd(projectOverviewSections))) {
     overviewSectionError.textContent = title ? "Секція з такою назвою вже є." : "Введіть назву секції.";
     overviewSectionError.hidden = false;
+    overviewSectionName.setAttribute("aria-invalid", "true");
     overviewSectionName.focus();
     return;
   }
@@ -1585,7 +1608,7 @@ overviewSectionForm.addEventListener("submit", async event => {
     ? null : renameOrAdd(sections))) return;
   editedOverviewSectionId = null;
   renderOverviewSectionDialog();
-  overviewSectionName.focus();
+  overviewSectionClose.focus();
 });
 projectEls.activeList.addEventListener("click", async event => {
   const header = event.target.closest(".projects-section-heading");
