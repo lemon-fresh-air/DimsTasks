@@ -50,7 +50,17 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(await dialog.getByRole("button", { name: "Проєкти", exact: true }).isVisible(), false);
     await input.fill("дзвін");
     const quickRow = row("task", ids.quick);
-    await quickRow.getByRole("button", { name: "Додати до «Сьогодні»: Незапланований дзвінок" }).click();
+    await quickRow.locator(".global-search-open").click();
+    await page.locator("#task-editor").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#task-title").inputValue(), "Незапланований дзвінок");
+    await page.click("#task-editor-back");
+    await dialog.getByRole("heading", { name: "Додати до «Сьогодні»" }).waitFor();
+    assert.equal(await input.inputValue(), "дзвін");
+    const addQuickResult = quickRow.getByRole("button", { name: "Додати до «Сьогодні»: Незапланований дзвінок" });
+    const cardBox = await quickRow.boundingBox();
+    const addBox = await addQuickResult.boundingBox();
+    assert.ok(Math.abs(cardBox.y + cardBox.height / 2 - addBox.y - addBox.height / 2) <= 1);
+    await addQuickResult.click();
     await quickRow.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(async id => {
       const task = (await taskDb.all()).find(item => item.id === id);

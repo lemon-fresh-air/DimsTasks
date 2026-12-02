@@ -368,9 +368,12 @@ globalSearch.dialog.addEventListener("click", async event => {
     updateGlobalSearch({ reset: true, diagnosticOp });
     return;
   }
-  const button = event.target.closest("[data-search-action]");
-  if (!button || globalSearch.busy) return;
-  const [type, ...idParts] = button.closest("[data-search-key]").dataset.searchKey.split(":");
+  const row = event.target.closest("[data-search-key]");
+  if (!row || globalSearch.busy) return;
+  const button = event.target.closest("[data-search-action]")
+    || (globalSearch.mode === "today" ? row.querySelector(".global-search-open") : null);
+  if (!button) return;
+  const [type, ...idParts] = row.dataset.searchKey.split(":");
   const id = idParts.join(":");
   if (button.dataset.searchAction === "open") {
     openGlobalSearchResult(type, id);
@@ -451,7 +454,9 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
   const row = document.createElement("li");
   row.className = "global-search-result";
   row.dataset.searchKey = `${entry.type}:${entry.id}`;
-  const open = quickMode ? document.createElement("div") : searchControl("open", "", entry.title);
+  const quickToday = quickMode === "today";
+  const canOpen = !quickMode || quickToday;
+  const open = canOpen ? searchControl("open", "", entry.title) : document.createElement("div");
   open.className = "global-search-open";
   const title = document.createElement("strong");
   appendSearchHighlight(title, entry.title, titleMatches);
@@ -466,11 +471,10 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
     meta.append(sun);
   }
   open.append(title, meta);
-  if (!quickMode) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
+  if (canOpen) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
   if (quickMode) {
-    const today = quickMode === "today";
-    const label = today ? "Додати до «Сьогодні»" : "Додати на вибраний день";
-    const add = searchControl(today ? "add-today" : "add-upcoming", "+", `${label}: ${entry.title}`);
+    const label = quickToday ? "Додати до «Сьогодні»" : "Додати на вибраний день";
+    const add = searchControl(quickToday ? "add-today" : "add-upcoming", quickToday ? "" : "+", `${label}: ${entry.title}`);
     add.className = "global-search-quick-add";
     row.append(add);
   } else if (entry.type === "task" && !entry.completed) {
@@ -522,12 +526,6 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
     row.append(actions);
   }
   if (entry.description) {
-    const preview = document.createElement("details");
-    preview.className = "global-search-preview";
-    const summary = document.createElement("summary");
-    summary.textContent = "Опис";
-    const description = document.createElement("p");
-    appendSearchHighlight(description, entry.description, descriptionMatches);
     if (descriptionMatches.length) {
       const excerpt = document.createElement("span");
       excerpt.className = "global-search-meta";
@@ -539,8 +537,16 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
       if (end < entry.description.length) excerpt.append("…");
       open.append(excerpt);
     }
-    preview.append(summary, description);
-    row.append(preview);
+    if (!quickToday) {
+      const preview = document.createElement("details");
+      preview.className = "global-search-preview";
+      const summary = document.createElement("summary");
+      summary.textContent = "Опис";
+      const description = document.createElement("p");
+      appendSearchHighlight(description, entry.description, descriptionMatches);
+      preview.append(summary, description);
+      row.append(preview);
+    }
   }
   return row;
 }
