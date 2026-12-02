@@ -688,10 +688,11 @@ function hideNewListForm({ returnFocus = true } = {}) {
   if (returnFocus) els.newListOpen.focus({ preventScroll: true });
 }
 
-function openMainMenu({ fromHistory = false } = {}) {
+function openMainMenu({ fromHistory = false, slide = false } = {}) {
   clearSearchDestination();
   diagnostics.start("navigation.main_menu");
   clearTimeout(menuCloseTimer);
+  els.mainMenu.classList.toggle("slide-open", slide);
   els.mainMenu.hidden = false;
   els.mainMenu.classList.add("is-open");
   els.mainMenuOpen.setAttribute("aria-expanded", "true");

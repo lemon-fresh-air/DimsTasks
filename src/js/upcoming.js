@@ -433,7 +433,9 @@ upcomingListOptions.addEventListener("keydown", event => {
 });
 document.querySelector("#upcoming-selection-copy").addEventListener("click", () => {
   closeUpcomingMenu({ restoreFocus: true });
-  copySelectedTasksAsText(upcoming.feed);
+  const selected = tasks.filter(task => selectedTaskIds.has(task.id))
+    .sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || "") || compareUpcomingTasks(a, b));
+  copyTasksAsText(selected);
 });
 document.querySelector("#upcoming-selection-date").addEventListener("click", () => { closeUpcomingMenu(); openSelectedTaskDatePicker(); });
 document.querySelector("#upcoming-selection-delete").addEventListener("click", async () => {

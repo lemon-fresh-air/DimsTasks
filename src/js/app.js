@@ -2640,7 +2640,7 @@ enableHorizontalSwipe(els.shell, {
   canStart: event => projectEls.overview.hidden && selectedTaskIds.size === 0
     && !event.target.closest(".task-card, .upcoming-week-viewport, .upcoming-expand"),
   canComplete: () => selectedTaskIds.size === 0,
-  onSwipe: openMainMenu
+  onSwipe: () => openMainMenu({ slide: true })
 });
 enableHorizontalSwipe(projectEls.overview, {
   direction: "right",
@@ -2807,33 +2807,34 @@ document.addEventListener("pointerdown", event => {
   if (!taskSelectionMoreMenu.hidden && !taskSelectionMoreMenu.parentElement.contains(event.target)) closeTaskSelectionMore();
 });
 
-async function copySelectedTasksAsText(container) {
-  const tasksById = new Map(tasks.map(task => [task.id, task]));
-  const blocks = Array.from(container.querySelectorAll(".swipe-row[data-id]"))
-    .filter(row => selectedTaskIds.has(row.dataset.id))
-    .map(row => tasksById.get(row.dataset.id))
-    .filter(Boolean)
-    .map(task => {
-      const description = task.description?.trim() ? task.description : "";
-      if (!hasSavedProjectContent(task)) return [task.title, description].filter(Boolean).join("\n");
+function selectedTasksInDisplayOrder(container) {
+  const tasksById = new Map(tasks.filter(task => selectedTaskIds.has(task.id)).map(task => [task.id, task]));
+  return Array.from(container.querySelectorAll(".swipe-row[data-id]"), row => tasksById.get(row.dataset.id))
+    .filter(Boolean);
+}
 
-      const layout = restoredProjectLayout(task);
-      const sections = new Map(layout.projectSections.map(section => [section.id, section.title]));
-      const stepsBySection = new Map(orderedProjectSectionIds(layout).map(id => [id, []]));
-      for (const step of task.savedSteps ?? []) {
-        const sectionId = step.projectSectionId ?? PROJECT_ROOT_SECTION_ID;
-        const marker = isTaskCompleted(step) ? "x" : " ";
-        const detail = step.description?.trim() ? "\n" + step.description.replace(/^/gm, "      ") : "";
-        stepsBySection.get(sectionId).push(`- [${marker}] ${step.title}${detail}`);
-      }
-      const parts = [`# ${task.title}`, description];
-      for (const [id, steps] of stepsBySection) {
-        if (sections.has(id)) parts.push(`## ${sections.get(id)}`);
-        else if (steps.length && sections.size) parts.push("## Без секції");
-        if (steps.length) parts.push(steps.join("\n"));
-      }
-      return parts.filter(Boolean).join("\n\n");
-    });
+async function copyTasksAsText(selectedTasks) {
+  const blocks = selectedTasks.map(task => {
+    const description = task.description?.trim() ? task.description : "";
+    if (!hasSavedProjectContent(task)) return [task.title, description].filter(Boolean).join("\n");
+
+    const layout = restoredProjectLayout(task);
+    const sections = new Map(layout.projectSections.map(section => [section.id, section.title]));
+    const stepsBySection = new Map(orderedProjectSectionIds(layout).map(id => [id, []]));
+    for (const step of task.savedSteps ?? []) {
+      const sectionId = step.projectSectionId ?? PROJECT_ROOT_SECTION_ID;
+      const marker = isTaskCompleted(step) ? "x" : " ";
+      const detail = step.description?.trim() ? "\n" + step.description.replace(/^/gm, "      ") : "";
+      stepsBySection.get(sectionId).push(`- [${marker}] ${step.title}${detail}`);
+    }
+    const parts = [`# ${task.title}`, description];
+    for (const [id, steps] of stepsBySection) {
+      if (sections.has(id)) parts.push(`## ${sections.get(id)}`);
+      else if (steps.length && sections.size) parts.push("## Без секції");
+      if (steps.length) parts.push(steps.join("\n"));
+    }
+    return parts.filter(Boolean).join("\n\n");
+  });
   if (!blocks.length) return;
 
   try {
@@ -2846,7 +2847,7 @@ async function copySelectedTasksAsText(container) {
 
 document.querySelector("#copy-selected-tasks").addEventListener("click", () => {
   closeTaskSelectionMore({ returnFocus: true });
-  copySelectedTasksAsText(els.list);
+  copyTasksAsText(selectedTasksInDisplayOrder(els.list));
 });
 
 function openDuplicateTask(task, trigger, draft = {}) {

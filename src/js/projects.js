@@ -1909,7 +1909,7 @@ projectEls.addToExisting.addEventListener("click", () => openCreateFromStepsDial
 projectEls.createFromSteps.addEventListener("click", () => openCreateFromStepsDialog("new"));
 document.querySelector("#project-copy-selected").addEventListener("click", () => {
   closeProjectSelectionMore({ focus: true });
-  copySelectedTasksAsText(projectEls.taskList);
+  copyTasksAsText(selectedTasksInDisplayOrder(projectEls.taskList));
 });
 projectEls.detachSelected.addEventListener("click", detachSelectedProjectSteps);
 document.addEventListener("click", event => { if (!event.target.closest(".project-selection-more")) closeProjectSelectionMore(); });
