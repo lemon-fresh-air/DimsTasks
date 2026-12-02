@@ -951,7 +951,8 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
   els.selectionCount.textContent = groupSelection ? `Вибрано груп: ${selectedGroupIds.size}` : `Вибрано: ${selectedIds.size}`;
   els.selectionControls.hidden = groupSelection;
   const selectionMore = document.querySelector("#task-selection-more-trigger");
-  selectionMore.hidden = groupSelection || selectedIds.size !== 1;
+  selectionMore.hidden = groupSelection || !selectedIds.size;
+  document.querySelector("#duplicate-selected-task").hidden = selectedIds.size !== 1;
   if (selectionMore.hidden) closeTaskSelectionMore();
   els.selectedGroupActions.hidden = !groupSelection;
   els.renameSelectedGroup.disabled = selectedGroupIds.size !== 1;

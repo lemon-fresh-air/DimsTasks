@@ -38,6 +38,7 @@ function renderUpcomingSelection() {
   document.querySelector("#upcoming-selection-count").textContent = selectedTaskIds.size ? `Вибрано: ${selectedTaskIds.size}` : "Виберіть завдання";
   document.querySelector("#upcoming-selection-date").hidden = !selectedTaskIds.size;
   upcomingMove.hidden = !selectedTaskIds.size;
+  document.querySelector("#upcoming-selection-copy").hidden = !selectedTaskIds.size;
   document.querySelector("#upcoming-selection-delete").hidden = !selectedTaskIds.size;
   for (const row of upcoming.feed.querySelectorAll(".swipe-row")) {
     const selected = selectedTaskIds.has(row.dataset.id);
@@ -428,6 +429,10 @@ upcomingListOptions.addEventListener("keydown", event => {
     event.stopPropagation();
     closeUpcomingListDropdown({ restoreFocus: true });
   }
+});
+document.querySelector("#upcoming-selection-copy").addEventListener("click", () => {
+  closeUpcomingMenu({ restoreFocus: true });
+  copySelectedTasksAsText(upcoming.feed);
 });
 document.querySelector("#upcoming-selection-date").addEventListener("click", () => { closeUpcomingMenu(); openSelectedTaskDatePicker(); });
 document.querySelector("#upcoming-selection-delete").addEventListener("click", async () => {

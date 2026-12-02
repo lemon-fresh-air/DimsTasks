@@ -60,7 +60,7 @@ const { openTestApp } = require("./e2e-helper");
     await checkPlaceholder("#project-section-selection-toolbar");
     await page.evaluate(id => selectTask(id), ids.stepId);
     await page.locator("#project-selection-toolbar").waitFor({ state: "visible" });
-    assert.equal(await page.locator("#project-selection-more-menu button").count(), 3);
+    assert.equal(await page.locator("#project-selection-more-menu button").count(), 4);
     assert.deepEqual(errors, []);
     console.log("selection overflow placeholders: passed");
   } finally { await browser.close(); }

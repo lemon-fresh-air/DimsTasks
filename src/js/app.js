@@ -3155,7 +3155,7 @@ taskSelectionMoreTrigger.addEventListener("click", () => {
   if (!taskSelectionMoreMenu.hidden) { closeTaskSelectionMore(); return; }
   taskSelectionMoreMenu.hidden = false;
   taskSelectionMoreTrigger.setAttribute("aria-expanded", "true");
-  document.querySelector("#duplicate-selected-task").focus({ preventScroll: true });
+  taskSelectionMoreMenu.querySelector("button:not([hidden])").focus({ preventScroll: true });
 });
 taskSelectionMoreMenu.parentElement.addEventListener("keydown", event => {
   if (event.key === "Escape" && !taskSelectionMoreMenu.hidden) {
@@ -3165,6 +3165,48 @@ taskSelectionMoreMenu.parentElement.addEventListener("keydown", event => {
 });
 document.addEventListener("pointerdown", event => {
   if (!taskSelectionMoreMenu.hidden && !taskSelectionMoreMenu.parentElement.contains(event.target)) closeTaskSelectionMore();
+});
+
+async function copySelectedTasksAsText(container) {
+  const tasksById = new Map(tasks.map(task => [task.id, task]));
+  const blocks = Array.from(container.querySelectorAll(".swipe-row[data-id]"))
+    .filter(row => selectedTaskIds.has(row.dataset.id))
+    .map(row => tasksById.get(row.dataset.id))
+    .filter(Boolean)
+    .map(task => {
+      const description = task.description?.trim() ? task.description : "";
+      if (!hasSavedProjectContent(task)) return [task.title, description].filter(Boolean).join("\n");
+
+      const layout = restoredProjectLayout(task);
+      const sections = new Map(layout.projectSections.map(section => [section.id, section.title]));
+      const stepsBySection = new Map(orderedProjectSectionIds(layout).map(id => [id, []]));
+      for (const step of task.savedSteps ?? []) {
+        const sectionId = step.projectSectionId ?? PROJECT_ROOT_SECTION_ID;
+        const marker = isTaskCompleted(step) ? "x" : " ";
+        const detail = step.description?.trim() ? "\n" + step.description.replace(/^/gm, "      ") : "";
+        stepsBySection.get(sectionId).push(`- [${marker}] ${step.title}${detail}`);
+      }
+      const parts = [`# ${task.title}`, description];
+      for (const [id, steps] of stepsBySection) {
+        if (sections.has(id)) parts.push(`## ${sections.get(id)}`);
+        else if (steps.length && sections.size) parts.push("## Без секції");
+        if (steps.length) parts.push(steps.join("\n"));
+      }
+      return parts.filter(Boolean).join("\n\n");
+    });
+  if (!blocks.length) return;
+
+  try {
+    await navigator.clipboard.writeText(blocks.join("\n\n"));
+    toast(`Скопійовано завдань: ${blocks.length}`);
+  } catch {
+    toast("Не вдалося скопіювати завдання");
+  }
+}
+
+document.querySelector("#copy-selected-tasks").addEventListener("click", () => {
+  closeTaskSelectionMore({ returnFocus: true });
+  copySelectedTasksAsText(els.list);
 });
 
 function openDuplicateTask(task, trigger, draft = {}) {
