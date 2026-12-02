@@ -360,7 +360,7 @@
       </details>
       <button id="clear-data-open" class="settings-row clear-data-open" type="button" aria-haspopup="dialog" aria-controls="clear-data-dialog"><span class="trash-icon" aria-hidden="true"></span><span class="settings-copy"><strong>Очистити дані</strong><small>Завдання, списки, проєкти й налаштування</small></span><span aria-hidden="true">›</span></button>
     </div>
-    <p class="settings-version"><span>Версія 0.38.1 · 3 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.38.2 · 3 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -656,6 +656,16 @@
     </div>
   </form>
 </dialog>
+<dialog id="task-batch-dialog" class="project-settings-dialog" aria-labelledby="task-batch-title">
+  <form method="dialog">
+    <h2 id="task-batch-title"></h2>
+    <div class="task-batch-actions">
+      <button class="secondary-action" type="submit" value="cancel" autofocus>Скасувати</button>
+      <button class="primary-action" type="submit" value="confirm"></button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="duplicate-task-dialog" class="project-settings-dialog" aria-labelledby="duplicate-task-title">
   <header><h3 id="duplicate-task-title">Дублювати завдання</h3><button id="duplicate-task-cancel" type="button">Скасувати</button></header>
   <form id="duplicate-task-form">

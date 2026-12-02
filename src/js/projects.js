@@ -1121,45 +1121,29 @@ async function addProject(title) {
   openProject(project.id);
 }
 
-async function addProjectStep(title, { sectionId = null, description = "" } = {}) {
+async function addProjectSteps(titles, { sectionId = null, description = "" } = {}) {
   const diagnosticOp = diagnostics.start("project.add_step");
   const project = projects.find(item => item.id === activeProjectId);
-  const value = title.trim();
-  if (!project || !value) return;
+  if (!project) throw new Error("Проєкт не знайдено");
   const preferredListId = project.defaultListId || project.lastListId;
   const listId = lists.some(list => list.id === preferredListId) ? preferredListId : INBOX_LIST_ID;
-  const listTasks = tasks.filter(task => (task.listId || INBOX_LIST_ID) === listId && !task.sectionId);
-  const steps = tasks.filter(task => task.projectId === project.id);
   const addFirst = project.addNewTasksFirst === true;
-  const task = createTask({
-    title: value,
-    description,
-    listId,
-    position: addFirst ? 0 : (listTasks.length ? Math.max(...listTasks.map(item => item.position || 0)) + 1 : 0),
-    projectId: project.id,
-    projectSectionId: sectionId,
-    projectPosition: addFirst ? 0 : (steps.length ? Math.max(...steps.map(item => item.projectPosition ?? -1)) + 1 : 0)
-  });
-  const replacements = new Map();
-  if (addFirst) {
-    for (const existing of tasks) {
-      const inProject = existing.projectId === project.id;
-      const inListRoot = (existing.listId || INBOX_LIST_ID) === listId && !existing.sectionId;
-      if (!inProject && !inListRoot) continue;
-      replacements.set(existing.id, {
-        ...existing,
-        position: inListRoot ? (Number.isFinite(existing.position) ? existing.position : 0) + 1 : existing.position,
-        projectPosition: inProject ? (Number.isFinite(existing.projectPosition) ? existing.projectPosition : 0) + 1 : existing.projectPosition,
-        updatedAt: task.updatedAt
-      });
+  await diagnostics.bind(diagnosticOp, taskDb.insertBlock)(records => {
+    const inProject = task => task.projectId === project.id;
+    let position = 0;
+    let projectPosition = 0;
+    if (!addFirst) {
+      for (const task of records) {
+        if (taskOrderScope(task) === taskOrderScope({ listId })) position = Math.max(position, (task.position || 0) + 1);
+        if (inProject(task)) projectPosition = Math.max(projectPosition, (task.projectPosition ?? -1) + 1);
+      }
     }
-  }
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)([task, ...replacements.values()]);
-  tasks = tasks.map(existing => replacements.get(existing.id) || existing);
-  tasks.push(task);
+    const block = createTaskBlock(titles, { description, listId, position, projectId: project.id, projectSectionId: sectionId, projectPosition }, records);
+    const shifted = addFirst ? prependTaskBlock(records, block, inProject)
+      .map(task => ({ ...task, updatedAt: block[0].updatedAt })) : [];
+    return { tasks: [...block, ...shifted] };
+  });
   await rememberProjectList(project.id, listId);
-  renderOpenProject();
-  renderProjects();
 }
 
 async function toggleProjectStatus() {

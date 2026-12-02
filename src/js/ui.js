@@ -1020,13 +1020,15 @@ function resizeDescription() {
 function resizeTaskTitle() {
   els.input.style.height = "auto";
   els.input.style.height = `${els.input.scrollHeight}px`;
-  els.input.scrollTop = 0;
+  if (!els.input.dataset.multilinePaste) els.input.scrollTop = 0;
 }
 
 function openNewTaskEditor(listId, originListId = listId) {
   diagnostics.start("navigation.new_task", { list: listId });
   els.editor.classList.remove("detail-mode");
   els.editor.dataset.taskId = "";
+  delete els.input.dataset.multilinePaste;
+  els.input.maxLength = 160;
   els.editor.dataset.originListId = originListId;
   els.form.reset();
   els.description.value = "";
@@ -1042,7 +1044,8 @@ function openNewTaskEditor(listId, originListId = listId) {
   els.taskAttachProject.querySelector("span:last-child").textContent = "Додати до проєкту";
   els.taskConvertProject.hidden = true;
   els.taskDetachProject.hidden = true;
-  els.taskDelete.hidden = true;
+  els.taskDelete.hidden = false;
+  els.taskDelete.lastElementChild.textContent = "Видалити чернетку";
   els.taskAddToday.hidden = true;
   syncTaskActionsMenu();
   delete els.taskProjectLink.dataset.projectId;
@@ -1062,6 +1065,8 @@ function openTaskDetails(task) {
   diagnostics.start("navigation.task", { task: task.id, list: task.listId });
   els.editor.classList.add("detail-mode");
   els.editor.dataset.taskId = task.id;
+  delete els.input.dataset.multilinePaste;
+  els.input.maxLength = 160;
   els.editor.dataset.pendingProjectId = "";
   delete els.editor.dataset.originListId;
   els.form.reset();
@@ -1079,6 +1084,7 @@ function openTaskDetails(task) {
   els.taskConvertProject.hidden = task.status !== "active" || Boolean(task.projectId);
   els.taskDetachProject.hidden = task.status !== "active" || !project;
   els.taskDelete.hidden = false;
+  els.taskDelete.lastElementChild.textContent = "Видалити";
   const manuallyToday = task.addedToTodayDate === localDateValue();
   els.taskAddToday.hidden = task.status !== "active";
   els.taskAddToday.querySelector("span:last-child").textContent = taskTodayActionLabel(manuallyToday, task.dueDate === localDateValue());

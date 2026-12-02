@@ -269,6 +269,27 @@ const taskDb = {
   putMany: tasks => transact("tasks", "readwrite", (_tx, stores) => {
     for (const task of tasks) stores.tasks.put(task);
   }),
+  insertBlock: (prepare, date = null) => transact(date ? ["tasks", "settings"] : "tasks", "readwrite", (tx, stores) => {
+    const tasks = stores.tasks.getAll();
+    const plan = date ? stores.settings.get(dayPlanId(date)) : null;
+    const write = () => {
+      try {
+        const previous = plan?.result || null;
+        const changes = prepare(tasks.result, previous);
+        if (changes.layout) {
+          const now = new Date().toISOString();
+          stores.settings.put({ id: dayPlanId(date), entityVersion: 1, date,
+            groups: changes.layout.groups, items: changes.layout.items, createdAt: previous?.createdAt || now, updatedAt: now });
+        }
+        for (const task of changes.tasks) stores.tasks.put(task);
+      } catch (error) {
+        diagnostics.error(diagnostics.context(), error);
+        tx.abort();
+      }
+    };
+    if (plan) plan.onsuccess = write;
+    else tasks.onsuccess = write;
+  }),
   restoreDetached: (originals, expected, projectId) => transact(["tasks", "projects"], "readwrite", (tx, stores) => {
     const request = stores.tasks.getAll();
     request.onsuccess = () => {

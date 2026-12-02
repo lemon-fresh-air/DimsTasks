@@ -145,7 +145,7 @@ function clearPreparedBackupDownload() {
 const todayList = { id: TODAY_LIST_ID, title: "Сьогодні", kind: "today" };
 const tomorrowList = { id: TOMORROW_LIST_ID, title: "Завтра", kind: "today" };
 function isDayList(id = activeListId) { return id === TODAY_LIST_ID || id === TOMORROW_LIST_ID; }
-function activePlanDate() { return activeListId === TOMORROW_LIST_ID ? nextLocalDate() : localDateValue(); }
+function activePlanDate(listId = activeListId) { return listId === TOMORROW_LIST_ID ? nextLocalDate() : localDateValue(); }
 function ensureCurrentDay() {
   if (localDateValue() === currentLocalDate && !dayChangePending) return true;
   showDayChangePrompt();
@@ -348,8 +348,8 @@ async function loadAndNormalizeTaskOrder() {
   renderCurrentTasks();
 }
 
-function visibleTodayLayoutTasks(date) {
-  return visibleProjectTasks(tasks, projects).filter(task => isTaskInDayPlan(task, date, localDateValue()))
+function visibleTodayLayoutTasks(date, records = tasks) {
+  return visibleProjectTasks(records, projects).filter(task => isTaskInDayPlan(task, date, localDateValue()))
     .map(task => ({ ...task, todayPosition: null }));
 }
 
@@ -1673,38 +1673,165 @@ function handleDropdownListCreationKeydown(event, container) {
   return false;
 }
 
-async function addTask({ deferUpcomingRender = false } = {}) {
-  const diagnosticOp = diagnostics.start("task.create");
-  if (!ensureCurrentDay()) return false;
-  const title = els.input.value.trim();
-  if (!title) { diagnostics.capture("operation.rejected", diagnosticOp); els.input.focus(); return false; }
-  const origin = els.editor.dataset.originListId;
-  const todayDates = origin === TODAY_LIST_ID ? todayTaskDates(localDateValue(), todayTaskCreationMode) : null;
-  const date = els.editor.dataset.dateChosen === "true" || !isDayList(origin)
-    ? els.date.value
-    : todayDates ? todayDates.dueDate : nextLocalDate();
-  const projectId = els.editor.dataset.pendingProjectId;
-  const selectedProject = projects.find(project => project.id === projectId && project.status === "active");
-  const task = createTask({ listId: els.taskListSelect.value || INBOX_LIST_ID, sectionId: els.taskSectionSelect.value || null, projectId: selectedProject?.id || null,
-    projectPosition: selectedProject ? 0 : null, title, description: els.description.value.trim(), dueDate: date || null,
-    dueTime: date && els.time.value ? els.time.value : null, addedToTodayDate: todayDates?.addedToTodayDate, position: 0 });
-  const scope = taskOrderScope(task);
-  const shifted = tasks.filter(item => taskOrderScope(item) === scope).map(item => ({ ...item, position: item.position + 1 }));
-  const bumpedSteps = selectedProject ? tasks.filter(item => item.projectId === projectId && item.status === "active")
-    .map(item => ({ ...item, projectPosition: (item.projectPosition ?? 0) + 1 })) : [];
-  const updates = new Map([...shifted, ...bumpedSteps].map(item => [item.id, item]));
-  for (const item of shifted) if (updates.has(item.id) && bumpedSteps.some(step => step.id === item.id))
-    updates.set(item.id, { ...updates.get(item.id), position: item.position });
-  diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, project: task.projectId });
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)([task, ...updates.values()]);
-  await refresh({ diagnosticOp, diagnosticTask: task.id, deferUpcomingRender });
-  if (isDayList(els.editor.dataset.originListId)) {
-    todayDefaultListId = task.listId;
-    try { await diagnostics.bind(diagnosticOp, settingsDb.setTodayListId)(task.listId); } catch (_error) { diagnostics.error(diagnosticOp, _error);
-      // The task is already saved; keep the chosen default for this session.
+const taskBatchDialog = document.querySelector("#task-batch-dialog");
+let taskCreationPending = false;
+
+function taskBatchLabel(count) {
+  const form = new Intl.PluralRules("uk").select(count);
+  return `Додати ${count} ${form === "many" ? "завдань" : "завдання"}`;
+}
+
+for (const field of [els.input, els.quickTaskTitle]) {
+  field.addEventListener("paste", event => {
+    if (field === els.input && els.editor.dataset.taskId) return;
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text || !/[\\r\n]/.test(text)) return;
+    event.preventDefault();
+    field.dataset.multilinePaste = "true";
+    field.removeAttribute("maxlength");
+    field.setRangeText(text.replace(/\r\n?/g, "\n"), field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+els.quickTaskTitle.addEventListener("input", () => {
+  els.quickTaskTitle.rows = Math.min(5, els.quickTaskTitle.value.split("\n").length);
+});
+
+async function createFromTaskTitle(field, save) {
+  if (taskCreationPending) return false;
+  const titles = field.dataset.multilinePaste
+    ? field.value.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean)
+    : [field.value.trim()].filter(Boolean);
+  if (!titles.length) { field.focus(); return false; }
+  taskCreationPending = true;
+  try {
+    if (titles.length > 1) {
+      const label = taskBatchLabel(titles.length);
+      taskBatchDialog.querySelector("h2").textContent = `${label}?`;
+      const form = taskBatchDialog.querySelector("form");
+      const confirm = form.querySelector("[value=confirm]");
+      const cancel = form.querySelector("[value=cancel]");
+      confirm.textContent = label;
+      const listeners = new AbortController();
+      taskBatchDialog.showModal();
+      try {
+        const accepted = await new Promise(resolve => {
+          const options = { signal: listeners.signal };
+          form.addEventListener("submit", event => {
+            if (event.submitter !== confirm) return;
+            event.preventDefault();
+            confirm.disabled = cancel.disabled = true;
+            resolve(true);
+          }, options);
+          taskBatchDialog.addEventListener("close", () => resolve(false), options);
+          taskBatchDialog.addEventListener("cancel", event => {
+            if (confirm.disabled) event.preventDefault();
+          }, options);
+        });
+        if (accepted) return await save(titles);
+        field.focus();
+        return false;
+      } finally {
+        listeners.abort();
+        taskBatchDialog.close();
+        confirm.disabled = cancel.disabled = false;
+      }
     }
+    return await save(titles);
+  } finally {
+    taskCreationPending = false;
   }
-  return true;
+}
+
+function createTaskBlock(titles, fields, records) {
+  // Day lists sort new tasks by creation time, independent of their list positions.
+  const now = Date.now();
+  const newest = records.reduce((latest, task) => {
+    const time = Date.parse(task.createdAt);
+    return time > latest ? time : latest;
+  }, now - 1);
+  return titles.map((title, index) => createTask({
+    ...fields, title, position: fields.position + index,
+    projectPosition: fields.projectPosition == null ? null : fields.projectPosition + index,
+    createdAt: new Date(newest + titles.length - index).toISOString()
+  }));
+}
+
+function prependTaskBlock(records, block, bumpProjectStep = () => false) {
+  const scope = taskOrderScope(block[0]);
+  return records.flatMap(item => {
+    const inList = taskOrderScope(item) === scope;
+    const inProject = bumpProjectStep(item);
+    if (!inList && !inProject) return [];
+    return [{ ...item,
+      position: inList ? (item.position ?? 0) + block.length : item.position,
+      projectPosition: inProject ? (item.projectPosition ?? 0) + block.length : item.projectPosition
+    }];
+  });
+}
+
+function updateDayPlanForTaskBlock(previous, date, records, block) {
+  if (!previous || !isValidDayPlanShape(previous)) return undefined;
+  const visible = visibleTodayLayoutTasks(date, records.concat(block));
+  const added = new Set(block.map(task => task.id));
+  if (!visible.some(task => added.has(task.id))) return undefined;
+  return normalizeDayPlan(previous, visible, date);
+}
+
+function keepUpcomingTaskBlock(records, block, shifted) {
+  const date = block[0].dueDate;
+  if (block.length < 2 || !date) return [...block, ...shifted];
+  const changes = new Map([...block, ...shifted].map(task => [task.id, task]));
+  const visible = visibleProjectTasks(records.map(task => changes.get(task.id) || task).concat(block), projects)
+    .filter(task => task.status === "active" && !isTaskCompleted(task) && task.dueDate === date);
+  const [first, ...rest] = block;
+  if (!visible.some(task => task.id === first.id)) return [...changes.values()];
+  for (const task of reorderUpcomingTasks(visible, new Set(rest.map(task => task.id)), first.id, true)) {
+    changes.set(task.id, task);
+  }
+  return [...changes.values()];
+}
+
+async function addTask({ deferUpcomingRender = false } = {}) {
+  return createFromTaskTitle(els.input, async titles => {
+    const diagnosticOp = diagnostics.start("task.create");
+    if (!ensureCurrentDay()) return false;
+    const origin = els.editor.dataset.originListId;
+    const todayDates = origin === TODAY_LIST_ID ? todayTaskDates(localDateValue(), todayTaskCreationMode) : null;
+    const date = els.editor.dataset.dateChosen === "true" || !isDayList(origin)
+      ? els.date.value
+      : todayDates ? todayDates.dueDate : nextLocalDate();
+    const projectId = els.editor.dataset.pendingProjectId;
+    const selectedProject = projects.find(project => project.id === projectId && project.status === "active");
+    const fields = { listId: els.taskListSelect.value || INBOX_LIST_ID, sectionId: els.taskSectionSelect.value || null,
+      projectId: selectedProject?.id || null, projectPosition: selectedProject ? 0 : null,
+      description: els.description.value.trim(), dueDate: date || null,
+      dueTime: date && els.time.value ? els.time.value : null, addedToTodayDate: todayDates?.addedToTodayDate, position: 0 };
+    const planDate = isDayList(origin) ? activePlanDate(origin) : null;
+    let task;
+    try {
+      await diagnostics.bind(diagnosticOp, taskDb.insertBlock)((records, previous) => {
+        const block = createTaskBlock(titles, fields, records);
+        [task] = block;
+        diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, project: task.projectId });
+        const shifted = prependTaskBlock(records, block, item => selectedProject && item.projectId === projectId && item.status === "active");
+        const layout = updateDayPlanForTaskBlock(previous, planDate, records, block);
+        return { tasks: keepUpcomingTaskBlock(records, block, shifted), layout };
+      }, planDate);
+    } catch (error) {
+      diagnostics.error(diagnosticOp, error);
+      toast("Не вдалося додати завдання");
+      return false;
+    }
+    await refresh({ diagnosticOp, diagnosticTask: task.id, deferUpcomingRender }).catch(error => diagnostics.error(diagnosticOp, error));
+    if (isDayList(origin)) {
+      todayDefaultListId = task.listId;
+      try { await diagnostics.bind(diagnosticOp, settingsDb.setTodayListId)(task.listId); }
+      catch (error) { diagnostics.error(diagnosticOp, error); }
+    }
+    return true;
+  });
 }
 
 async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = null, sectionId = null, movedIds = null, dayGroupDrop = false, method }) {
@@ -3001,11 +3128,11 @@ taskMerge.results.addEventListener("click", async event => {
   } finally { button.disabled = false; }
 });
 els.taskDelete.addEventListener("click", async () => {
+  if (taskCreationPending) return;
   const id = els.editor.dataset.taskId;
-  if (!id) return;
   els.editor.dataset.taskId = "";
   hideTaskEditor();
-  await deleteTask(id);
+  if (id) await deleteTask(id);
 });
 els.taskActionsMenu.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); closeTaskActionsMenu({ returnFocus: true }); return; }
@@ -3333,7 +3460,7 @@ els.taskListLink.addEventListener("click", async () => {
   if (!els.input.value.trim()) { toast("Введіть назву завдання"); els.input.focus(); return; }
   try {
     const saved = els.editor.dataset.taskId ? await saveOpenTask() : await addTask();
-    if (!saved) { toast("Не вдалося зберегти завдання"); return; }
+    if (!saved) return;
   } catch (_error) { toast("Не вдалося зберегти завдання"); return; }
   els.editor.dataset.taskId = "";
   hideTaskEditor();
@@ -3393,6 +3520,7 @@ document.addEventListener("pointerdown", event => {
   if (!els.selectedListOptions.hidden && !event.target.closest(".bulk-list-dropdown")) closeSelectedListDropdown();
 });
 els.form.addEventListener("keydown", event => {
+  if (event.isComposing) return;
   const editingDescription = els.editor.classList.contains("description-edit-mode");
   if (event.key === "Escape" && !editingDescription) { event.preventDefault(); saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }); return; }
   if (event.key === "Enter" && !event.shiftKey && event.target.matches("#task-title")) {
@@ -3426,7 +3554,9 @@ window.addEventListener("resize", syncQuickTaskViewport);
 function openQuickTask(target, title = "") {
   quickTaskTarget = target;
   els.quickTaskForm.reset();
+  delete els.quickTaskTitle.dataset.multilinePaste;
   els.quickTaskTitle.value = title;
+  els.quickTaskTitle.rows = 1;
   els.quickTaskBackdrop.hidden = false;
   syncQuickTaskViewport();
   els.quickTaskTitle.focus();
@@ -3444,19 +3574,22 @@ els.quickTaskBackdrop.addEventListener("click", event => { if (event.target === 
 els.quickTaskForm.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); closeQuickTask(); }
   if (event.key === "Enter" && !event.isComposing && event.target === els.quickTaskTitle) {
+    if (event.shiftKey && els.quickTaskTitle.dataset.multilinePaste) return;
     event.preventDefault();
     event.stopPropagation();
     const submit = els.quickTaskForm.querySelector('[type="submit"]');
     if (!submit.disabled) els.quickTaskForm.requestSubmit(submit);
   }
 });
-els.quickTaskForm.addEventListener("submit", async event => {
-  const diagnosticOp = diagnostics.start("task.quick_create");
+els.quickTaskForm.addEventListener("submit", event => {
   event.preventDefault();
-  const title = els.quickTaskTitle.value.trim();
+  createFromTaskTitle(els.quickTaskTitle, saveQuickTasks);
+});
+
+async function saveQuickTasks(titles) {
+  const diagnosticOp = diagnostics.start("task.quick_create");
   const target = quickTaskTarget;
-  if (!title) { diagnostics.capture("operation.rejected", diagnosticOp); els.quickTaskTitle.focus(); return; }
-  if (!target) return;
+  if (!target) return false;
   if (target.kind === "today" && (!ensureCurrentDay() || activeListId !== TODAY_LIST_ID)) {
     closeQuickTask();
     return;
@@ -3476,31 +3609,44 @@ els.quickTaskForm.addEventListener("submit", async event => {
   submit.disabled = true;
   try {
     if (target.kind === "project-section") {
-      await addProjectStep(title, { sectionId: target.sectionId, description: els.quickTaskDescription.value.trim() });
+      await addProjectSteps(titles, { sectionId: target.sectionId, description: els.quickTaskDescription.value.trim() });
     } else {
       const fromDayPlan = target.kind === "today" || target.kind === "group";
       const date = fromDayPlan ? activePlanDate() : target.date || null;
-      const task = createTask({ listId: fromDayPlan || target.kind === "upcoming" ? validTodayDefaultListId() : target.listId,
-        sectionId: target.kind === "list-section" ? target.sectionId : null, title,
+      const fields = { listId: fromDayPlan || target.kind === "upcoming" ? validTodayDefaultListId() : target.listId,
+        sectionId: target.kind === "list-section" ? target.sectionId : null,
         description: els.quickTaskDescription.value.trim(),
         ...(fromDayPlan && activeListId === TODAY_LIST_ID ? todayTaskDates(date, todayTaskCreationMode) : { dueDate: date }),
-        position: 0 });
-      const shifted = tasks.filter(item => taskOrderScope(item) === taskOrderScope(task))
-        .map(item => ({ ...item, position: item.position + 1 }));
-      diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, section: task.sectionId });
-      await diagnostics.bind(diagnosticOp, taskDb.putMany)([task, ...shifted]);
-      if (target.kind === "group") await diagnostics.bind(diagnosticOp, changeTodayLayout)((layout, visible, currentDate) =>
-        assignTodayGroupTasks(layout, visible.concat(task), currentDate, target.id, [task.id], true));
+        position: 0 };
+      const grouped = target.kind === "group";
+      await diagnostics.bind(diagnosticOp, taskDb.insertBlock)((records, previous) => {
+        const block = createTaskBlock(titles, fields, records);
+        const [task] = block;
+        diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, section: task.sectionId });
+        let layout;
+        if (grouped) {
+          const visible = visibleTodayLayoutTasks(date, records);
+          layout = assignTodayGroupTasks(previous, visible.concat(block), date, target.id, block.map(task => task.id), true);
+        } else if (fromDayPlan) {
+          layout = updateDayPlanForTaskBlock(previous, date, records, block);
+        }
+        const shifted = prependTaskBlock(records, block);
+        return { tasks: keepUpcomingTaskBlock(records, block, shifted), layout };
+      }, fromDayPlan ? date : null);
     }
-    closeQuickTask();
-    await refresh();
-    if (target.kind === "upcoming") selectUpcomingDate(target.date, { animate: false });
-    toast("Завдання додано");
-  } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    await refresh();
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
     toast("Не вдалося додати завдання");
+    return false;
   } finally { submit.disabled = false; }
-});
+  closeQuickTask();
+  await refresh().catch(error => diagnostics.error(diagnosticOp, error));
+  if (target.kind === "project-section") renderOpenProject();
+  if (target.kind === "upcoming") selectUpcomingDate(target.date, { animate: false });
+  toast("Завдання додано");
+  return true;
+}
+
 els.list.addEventListener("click", async event => {
   const addToSection = event.target.closest(".list-section-add");
   if (addToSection && els.list.contains(addToSection)) {
