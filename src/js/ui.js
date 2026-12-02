@@ -323,137 +323,9 @@ function taskCountsByList(tasks) {
   return counts;
 }
 
-function appendSearchHighlight(container, text, matches, start = 0, end = text.length) {
-  let offset = start;
-  for (const match of [...matches].sort((a, b) => a.start - b.start)) {
-    const from = Math.max(offset, match.start);
-    const to = Math.min(end, match.end);
-    if (from >= to) continue;
-    container.append(text.slice(offset, from));
-    const highlight = document.createElement("mark");
-    highlight.textContent = text.slice(from, to);
-    container.append(highlight);
-    offset = to;
-  }
-  container.append(text.slice(offset, end));
-}
-
-function searchControl(action, text, label = text, iconClass) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.dataset.searchAction = action;
-  button.textContent = text;
-  button.setAttribute("aria-label", label);
-  if (iconClass) {
-    const icon = document.createElement("span");
-    icon.className = iconClass;
-    icon.setAttribute("aria-hidden", "true");
-    button.prepend(icon);
-  }
-  return button;
-}
-
 function taskTodayActionLabel(manuallyToday, dueToday) {
   if (!manuallyToday) return "Додати до «Сьогодні»";
   return dueToday ? "Зняти ручне додавання" : "Прибрати зі «Сьогодні»";
-}
-
-function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quickMode = null } = {}) {
-  const row = document.createElement("li");
-  row.className = "global-search-result";
-  row.dataset.searchKey = `${entry.type}:${entry.id}`;
-  const open = quickMode ? document.createElement("div") : searchControl("open", "", entry.title);
-  open.className = "global-search-open";
-  const title = document.createElement("strong");
-  appendSearchHighlight(title, entry.title, titleMatches);
-  const meta = document.createElement("span");
-  meta.className = "global-search-meta";
-  meta.textContent = entry.meta;
-  if (entry.manuallyToday) {
-    const sun = document.createElement("span");
-    sun.className = "task-today-indicator sun-icon";
-    sun.setAttribute("role", "img");
-    sun.setAttribute("aria-label", "Додано до «Сьогодні»");
-    meta.append(sun);
-  }
-  open.append(title, meta);
-  if (!quickMode) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
-  if (quickMode) {
-    const today = quickMode === "today";
-    const label = today ? "Додати до «Сьогодні»" : "Додати на вибраний день";
-    const add = searchControl(today ? "add-today" : "add-upcoming", "+", `${label}: ${entry.title}`);
-    add.className = "global-search-quick-add";
-    row.append(add);
-  } else if (entry.type === "task" && !entry.completed) {
-    const toggle = searchControl("complete", "", "Виконати завдання");
-    toggle.className = "toggle";
-    const icon = document.createElement("span");
-    icon.setAttribute("aria-hidden", "true");
-    toggle.append(icon);
-    row.append(toggle);
-  }
-  row.append(open);
-
-  if (entry.type === "task" && !quickMode) {
-    const actions = document.createElement("div");
-    actions.className = "global-search-actions";
-    const trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "global-search-more-actions";
-    trigger.textContent = "⋯";
-    trigger.setAttribute("aria-label", "Дії із завданням");
-    const menu = document.createElement("div");
-    menu.className = "global-search-action-menu";
-    menu.setAttribute("popover", "auto");
-    trigger.popoverTargetElement = menu;
-    if (!entry.completed) {
-      const label = taskTodayActionLabel(entry.manuallyToday, entry.dueToday);
-      menu.append(searchControl(entry.manuallyToday ? "remove-today" : "add-today", label, label, "sun-icon"));
-    }
-    if (entry.canMoveList) {
-      const label = "Перемістити в інший список";
-      menu.append(searchControl("pick-list", label, label, "inbox-icon"));
-    }
-    if (entry.canMoveProject) {
-      const label = entry.projectId ? "Перемістити до проєкту" : "Додати до проєкту";
-      menu.append(searchControl("pick-project", label, label, "projects-icon"));
-    }
-    menu.append(searchControl("delete", "Видалити", "Видалити", "trash-icon"));
-    menu.addEventListener("beforetoggle", event => {
-      if (event.newState !== "open") return;
-      const anchor = trigger.getBoundingClientRect();
-      const bounds = row.closest("dialog").getBoundingClientRect();
-      menu.style.right = `${document.documentElement.clientWidth - anchor.right}px`;
-      const height = 16 + menu.childElementCount * 50;
-      const openAbove = anchor.bottom + height > bounds.bottom && anchor.top - bounds.top > bounds.bottom - anchor.bottom;
-      menu.style.top = `${openAbove ? anchor.top - 6 : anchor.bottom + 6}px`;
-      menu.classList.toggle("opens-above", openAbove);
-    });
-    actions.append(trigger, menu);
-    row.append(actions);
-  }
-  if (entry.description) {
-    const preview = document.createElement("details");
-    preview.className = "global-search-preview";
-    const summary = document.createElement("summary");
-    summary.textContent = "Опис";
-    const description = document.createElement("p");
-    appendSearchHighlight(description, entry.description, descriptionMatches);
-    if (descriptionMatches.length) {
-      const excerpt = document.createElement("span");
-      excerpt.className = "global-search-meta";
-      const firstMatch = Math.min(...descriptionMatches.map(match => match.start));
-      const start = Math.max(0, firstMatch - 24);
-      const end = Math.min(entry.description.length, firstMatch + 68);
-      if (start) excerpt.append("…");
-      appendSearchHighlight(excerpt, entry.description, descriptionMatches, start, end);
-      if (end < entry.description.length) excerpt.append("…");
-      open.append(excerpt);
-    }
-    preview.append(summary, description);
-    row.append(preview);
-  }
-  return row;
 }
 
 function renderMainMenuLists(lists, activeListId, selectedIds = new Set(), tasks = []) {
@@ -816,7 +688,8 @@ function hideNewListForm({ returnFocus = true } = {}) {
   if (returnFocus) els.newListOpen.focus({ preventScroll: true });
 }
 
-function openMainMenu() {
+function openMainMenu({ fromHistory = false } = {}) {
+  clearSearchDestination();
   diagnostics.start("navigation.main_menu");
   clearTimeout(menuCloseTimer);
   els.mainMenu.hidden = false;
@@ -825,11 +698,11 @@ function openMainMenu() {
   setActivePrimaryNav("overview");
   document.body.classList.add("main-menu-open");
   els.mainMenuClose.focus({ preventScroll: true });
-  if (!mobileNavigationEnabled()) history.pushState({ mainMenu: true }, "");
+  if (!mobileNavigationEnabled() && !fromHistory) history.pushState({ mainMenu: true }, "");
 }
 
 function closeMainMenu({ fromHistory = false } = {}) {
-  if (els.mainMenu.hidden) return;
+  if (els.mainMenu.hidden || !els.mainMenu.classList.contains("is-open")) return;
   els.mainMenu.classList.remove("is-open");
   els.mainMenuOpen.setAttribute("aria-expanded", "false");
   setActivePrimaryNav(els.mainMenuOpen.dataset.currentPrimaryNav || "inbox");

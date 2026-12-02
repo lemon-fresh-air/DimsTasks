@@ -409,6 +409,7 @@ async function loadProjects() {
 }
 
 function openProjects() {
+  clearSearchDestination();
   diagnostics.start("navigation.projects");
   closeUpcoming();
   activeProjectId = null;
@@ -1054,6 +1055,7 @@ function toggleCompletedProjectTasks() {
 }
 
 async function closeProject({ animated = false } = {}) {
+  clearSearchDestination();
   clearProjectSectionSelection();
   if (projectEls.sectionsDialog.open) closeProjectSections();
   if (projectEls.sectionActionDialog.open) closeProjectSectionAction();

@@ -206,6 +206,7 @@ function selectUpcomingDate(value, { animate = true } = {}) {
   scrollUpcomingToDate(value, animate && alreadyRendered);
 }
 function openUpcoming() {
+  clearSearchDestination();
   diagnostics.start("navigation.upcoming");
   closeProjects();
   closeMainMenu();

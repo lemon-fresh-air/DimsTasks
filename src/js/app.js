@@ -333,7 +333,7 @@ async function refresh({ animateTaskReflow: shouldAnimateTaskReflow = false, dia
     count: rendered.length, ...(diagnosticTask && { task: diagnosticTask, present: rendered.some(task => task.id === diagnosticTask) }) });
   renderProjects();
   renderCompletedTasks();
-  if (globalSearch.dialog.open && !globalSearch.busy) updateGlobalSearch();
+  refreshSearchDialog();
   if (!deferUpcomingRender && !upcoming.screen.hidden) { renderUpcomingWeek(); renderUpcomingFeed(); }
   if (previousPositions) animateTaskReflow(previousPositions);
 }
@@ -727,6 +727,7 @@ function checkForDateChange() {
 }
 
 function openList(listId) {
+  clearSearchDestination();
   const diagnosticOp = diagnostics.start("navigation.list", { list: listId });
   closeUpcoming();
   closeProjects();
@@ -1988,8 +1989,10 @@ function confirmTaskDetachChoice() {
   else detachOpenTaskFromProject(task, editedTask);
 }
 
-async function saveAndLeaveTaskEditor({ allowEmptyNew = false } = {}) {
-  const editing = Boolean(els.editor.dataset.taskId);
+async function saveAndLeaveTaskEditor({ allowEmptyNew = false, returnToSearch = false } = {}) {
+  const taskId = els.editor.dataset.taskId;
+  const editing = Boolean(taskId);
+  const searchOrigin = returnToSearch ? searchOriginForTask(taskId) : null;
   const title = els.input.value.trim();
   if (!editing && !title && allowEmptyNew) {
     hideTaskEditor();
@@ -2008,6 +2011,7 @@ async function saveAndLeaveTaskEditor({ allowEmptyNew = false } = {}) {
     renderUpcomingFeed();
   }
   toast(editing ? "Зміни збережено" : "Завдання додано");
+  if (searchOrigin) reopenSearchAfterTask(searchOrigin);
 }
 
 async function deleteTask(id, { preserveDayGroups = false } = {}) {
@@ -2099,385 +2103,10 @@ async function completeTask(task, changes = {}, toggle, { fromSearch = false } =
   });
 }
 
-const globalSearch = {
-  dialog: document.querySelector("#global-search"),
-  input: document.querySelector("#global-search-input"),
-  close: document.querySelector("#global-search-close"),
-  completed: document.querySelector("#global-search-completed"),
-  results: document.querySelector("#global-search-results"),
-  status: document.querySelector("#global-search-status"),
-  createTask: document.querySelector("#global-search-create-task"),
-  more: document.querySelector("#global-search-more"),
-  destinationPicker: document.querySelector("#global-search-destination"),
-  returnButton: document.querySelector("#global-search-return"),
-  type: "all",
-  mode: "global",
-  limit: 30,
-  scrollTop: 0,
-  timer: null,
-  busy: false,
-  prepared: null,
-  sources: [],
-  destination: false,
-  mobileOriginIndex: null,
-  desktopOrigin: null
-};
-globalSearch.scroll = globalSearch.results.parentElement;
-const searchDestination = globalSearch.destinationPicker;
-const searchDestinationInput = searchDestination.querySelector("input");
-const searchDestinationOptions = searchDestination.querySelector(".global-search-destination-options");
-const searchOverlays = [els.toast, els.taskRestoreGroupBackdrop].map(element => ({
-  element, anchor: element.nextElementSibling, parent: element.parentElement
-}));
-
 async function searchDayLayout(date) {
   const layout = await settingsDb.todayLayout(date);
   return layout && isValidDayPlanShape(layout) ? normalizeDayPlan(layout, visibleTodayLayoutTasks(date), date) : null;
 }
-
-function globalSearchEntries() {
-  const date = localDateValue();
-  const sources = [tasks, lists, projects, date, globalSearch.mode];
-  if (globalSearch.prepared && sources.every((source, i) => source === globalSearch.sources[i])) return globalSearch.prepared;
-  const listNames = new Map(lists.map(list => [list.id, list.title]));
-  const projectNames = new Map(projects.map(project => [project.id, project.title]));
-  const activeProjectIds = new Set(projects.filter(project => project.status === "active").map(project => project.id));
-  const quickToday = globalSearch.mode === "today";
-  const entries = lists.map(list => ({ id: list.id, title: list.title, type: "list", description: "", meta: "Список" }));
-  for (const [id, title] of [[TODAY_LIST_ID, "Сьогодні"], [TOMORROW_LIST_ID, "Завтра"]]) {
-    if (!listNames.has(id)) entries.push({ id, title, type: "list", description: "", meta: "Список" });
-  }
-  for (const project of projects) entries.push({
-    id: project.id, title: project.title, type: "project", description: project.description || "",
-    completed: project.status === "completed", meta: project.status === "completed" ? "Проєкт · Завершено" : "Проєкт"
-  });
-  for (const task of globalSearch.mode === "global" ? tasks : visibleProjectTasks(tasks, projects)) {
-    if (task.status === "archived") continue;
-    if (quickToday && (task.status !== "active" || isTaskInDayPlan(task, date, date))) continue;
-    if (globalSearch.mode === "upcoming" && (task.status !== "active" || isTaskCompleted(task))) continue;
-    const projectName = projectNames.get(task.projectId);
-    const listName = listNames.get(task.listId);
-    entries.push({
-      id: task.id, title: task.title, type: "task", description: task.description || "",
-      completed: task.status === "completed",
-      manuallyToday: task.status === "active" && task.addedToTodayDate === date,
-      dueToday: task.dueDate === date,
-      projectId: task.projectId,
-      canMoveList: task.status === "active" && listNames.size > Number(listNames.has(task.listId)),
-      canMoveProject: task.status === "active" && !hasSavedProjectContent(task)
-        && activeProjectIds.size > Number(activeProjectIds.has(task.projectId)),
-      meta: ["Завдання", projectName, listName, task.status === "completed" ? "Виконано" : null].filter(Boolean).join(" · ")
-    });
-  }
-  globalSearch.sources = sources;
-  globalSearch.prepared = prepareSearchEntries(entries);
-  return globalSearch.prepared;
-}
-
-function updateGlobalSearch({ reset = false, invalidate = false, diagnosticOp = null } = {}) {
-  clearTimeout(globalSearch.timer);
-  if (!globalSearch.dialog.open) return;
-  if (invalidate) globalSearch.prepared = null;
-  if (reset) {
-    globalSearch.limit = 30;
-    globalSearch.scroll.scrollTop = 0;
-  }
-  const query = globalSearch.input.value;
-  const quick = globalSearch.mode !== "global";
-  const ready = searchWords(query).some(word => word.value.length >= 2);
-  const results = ready ? searchEntries(globalSearchEntries(), query, {
-    type: quick ? "task" : globalSearch.type, includeCompleted: !quick && globalSearch.completed.checked
-  }) : [];
-  const expanded = new Set([...globalSearch.results.querySelectorAll(".global-search-preview[open]")]
-    .map(preview => preview.parentElement.dataset.searchKey));
-  const focused = document.activeElement.closest("[data-search-key]");
-  const focusAction = document.activeElement.dataset.searchAction;
-  const rows = results.slice(0, globalSearch.limit).map(result => {
-    const row = renderSearchResult(result, { quickMode: quick ? globalSearch.mode : null });
-    if (!reset && expanded.has(row.dataset.searchKey)) row.querySelector(".global-search-preview").open = true;
-    return row;
-  });
-  globalSearch.results.replaceChildren(...rows);
-  globalSearch.status.textContent = !ready ? "Введіть щонайменше дві літери або цифри."
-    : results.length ? `Знайдено: ${results.length}` : "Нічого не знайдено.";
-  globalSearch.createTask.hidden = !quick || !ready || results.length > 0;
-  globalSearch.more.hidden = results.length <= globalSearch.limit;
-  if (diagnosticOp) diagnostics.capture("view.observed", diagnosticOp, { count: results.length, filterActive: ready });
-  if (focused) {
-    const row = rows.find(item => item.dataset.searchKey === focused.dataset.searchKey);
-    const button = row?.querySelector(`[data-search-action="${focusAction}"]:not([data-search-action="delete"])`);
-    (button || row?.querySelector(".global-search-open") || globalSearch.input).focus({ preventScroll: true });
-  }
-}
-
-function syncSearchViewport() {
-  if (!globalSearch.dialog.open || !window.visualViewport) return;
-  globalSearch.dialog.style.setProperty("--search-viewport-height", `${visualViewport.height}px`);
-  globalSearch.dialog.style.setProperty("--search-viewport-top", `${visualViewport.offsetTop}px`);
-}
-
-function openSearchDestination(task, type, trigger) {
-  const heading = type === "list" ? "Виберіть список" : "Виберіть проєкт";
-  searchDestination.querySelector("label").textContent = heading;
-  searchDestinationInput.value = "";
-  searchDestination.dataset.taskId = task.id;
-  const options = type === "list"
-    ? lists.filter(list => list.id !== task.listId).map(list => {
-      const option = createListDropdownOption(list);
-      option.removeAttribute("role");
-      return option;
-    })
-    : projects.filter(project => project.id !== task.projectId && project.status === "active")
-      .sort(compareProjects).map(createTaskProjectOption);
-  searchDestinationOptions.replaceChildren(...options);
-  searchDestination.querySelector("p").hidden = options.length > 0;
-  searchDestination.showPopover({ source: trigger });
-  searchDestinationInput.focus({ preventScroll: true });
-}
-
-searchDestinationInput.addEventListener("input", () => {
-  const query = searchDestinationInput.value.trim().toLocaleLowerCase("uk-UA");
-  for (const option of searchDestinationOptions.children) {
-    option.hidden = !option.textContent.toLocaleLowerCase("uk-UA").includes(query);
-  }
-  searchDestination.querySelector("p").hidden = [...searchDestinationOptions.children].some(option => !option.hidden);
-});
-
-searchDestination.addEventListener("click", async event => {
-  const diagnosticOp = diagnostics.start("search.destination");
-  const option = event.target.closest("[data-list-id], [data-project-id]");
-  if (!option || globalSearch.busy) return;
-  const task = tasks.find(item => item.id === searchDestination.dataset.taskId);
-  if (task?.status !== "active") return;
-  const list = lists.find(item => item.id === option.dataset.listId && item.id !== task.listId);
-  const project = projects.find(item => item.id === option.dataset.projectId && item.id !== task.projectId && item.status === "active");
-  if (!list && (!project || hasSavedProjectContent(task))) return;
-  event.stopPropagation();
-  globalSearch.busy = true;
-  try {
-    searchDestination.hidePopover();
-    if (list) {
-      await persistTaskListMove(task, list.id);
-      await refresh();
-      toast(`Завдання переміщено до «${displayListTitle(list)}»`);
-    } else {
-      await persistTaskProjectMove(task, project.id);
-      toast(task.projectId ? "Проєкт завдання змінено" : "Завдання додано до проєкту");
-    }
-  } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    toast("Не вдалося перемістити завдання");
-  } finally {
-    globalSearch.busy = false;
-    updateGlobalSearch({ invalidate: true });
-  }
-});
-
-function showGlobalSearch({ reset = false, mode = "global" } = {}) {
-  const diagnosticOp = diagnostics.start("search.open");
-  if (globalSearch.dialog.open) return;
-  globalSearch.mode = mode;
-  globalSearch.targetDate = mode === "upcoming" ? upcomingDate : null;
-  globalSearch.dialog.classList.toggle("quick-search", mode !== "global");
-  globalSearch.dialog.querySelector("h2").textContent = globalSearch.targetDate
-    ? `Додати на ${readableDueDate(globalSearch.targetDate)}`
-    : mode === "today" ? "Додати до «Сьогодні»" : "Пошук";
-  if (reset) {
-    globalSearch.input.value = "";
-    globalSearch.completed.checked = false;
-    globalSearch.type = "all";
-    globalSearch.limit = 30;
-    globalSearch.scrollTop = 0;
-    for (const button of globalSearch.dialog.querySelectorAll("[data-search-type]")) {
-      button.setAttribute("aria-pressed", String(button.dataset.searchType === "all"));
-    }
-  }
-  globalSearch.destination = false;
-  globalSearch.returnButton.hidden = true;
-  globalSearch.dialog.showModal();
-  for (const { element } of searchOverlays) globalSearch.dialog.append(element);
-  syncSearchViewport();
-  updateGlobalSearch({ reset });
-  globalSearch.scroll.scrollTop = globalSearch.scrollTop;
-  (reset ? globalSearch.input : globalSearch.close).focus({ preventScroll: true });
-}
-
-function hideGlobalSearch() {
-  if (!globalSearch.dialog.open) return;
-  if (searchDestination.matches(":popover-open")) searchDestination.hidePopover();
-  globalSearch.scrollTop = globalSearch.scroll.scrollTop;
-  clearTimeout(globalSearch.timer);
-  globalSearch.prepared = null;
-  for (const { element, anchor, parent } of [...searchOverlays].reverse()) parent.insertBefore(element, anchor);
-  globalSearch.dialog.close();
-}
-
-function closeGlobalSearch() {
-  if (!els.taskRestoreGroupBackdrop.hidden) {
-    resolveDeletedTaskRestore(false);
-    return;
-  }
-  hideGlobalSearch();
-  recordMobileNavigation();
-}
-
-function openGlobalSearchResult(type, id) {
-  const entity = ["task", "list", "project"].includes(type) ? { [type]: id } : {};
-  const diagnosticOp = diagnostics.start("search.open_result", entity);
-  const task = type === "task" ? tasks.find(item => item.id === id) : null;
-  const project = type === "project" ? projects.find(item => item.id === id)
-    : projects.find(item => item.id === task?.projectId);
-  if (type === "task" && !task || type === "project" && !project) {
-    diagnostics.capture("operation.rejected", diagnosticOp);
-    return;
-  }
-  if (mobileNavigationEnabled()) globalSearch.mobileOriginIndex = mobileNavIndex;
-  else globalSearch.desktopOrigin = mobileNavigationState();
-  hideGlobalSearch();
-  closeMainMenu({ fromHistory: true });
-  if (type === "list") openList(id);
-  else if (project) {
-    openProjects();
-    openProject(project.id, { showOverdue: false });
-  } else if (task) openList(task.listId);
-  if (task) openTaskDetails(task);
-  globalSearch.destination = true;
-  globalSearch.returnButton.hidden = false;
-  if (mobileNavigationEnabled()) recordMobileNavigation();
-  else history.pushState({ globalSearchDestination: true }, "");
-}
-
-for (const button of document.querySelectorAll("[data-open-search]")) button.addEventListener("click", () => {
-  showGlobalSearch({ reset: true });
-  recordMobileNavigation();
-});
-globalSearch.close.addEventListener("click", closeGlobalSearch);
-globalSearch.createTask.addEventListener("click", () => {
-  updateGlobalSearch();
-  if (globalSearch.createTask.hidden || (globalSearch.mode === "today" && !ensureCurrentDay())) return;
-  const title = globalSearch.input.value.trim();
-  const target = { kind: globalSearch.mode, date: globalSearch.targetDate };
-  closeGlobalSearch();
-  openQuickTask(target, title);
-});
-globalSearch.scroll.addEventListener("scroll", () => {
-  globalSearch.results.querySelector(".global-search-action-menu:popover-open")?.hidePopover();
-});
-globalSearch.returnButton.addEventListener("click", () => {
-  if (mobileNavigationEnabled() && globalSearch.mobileOriginIndex < mobileNavIndex) {
-    history.go(globalSearch.mobileOriginIndex - mobileNavIndex);
-  } else history.back();
-});
-globalSearch.dialog.addEventListener("cancel", event => {
-  event.preventDefault();
-  closeGlobalSearch();
-});
-globalSearch.dialog.addEventListener("click", event => {
-  if (globalSearch.mode === "global" || event.target !== globalSearch.dialog) return;
-  const bounds = globalSearch.dialog.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX > bounds.right
-    || event.clientY < bounds.top || event.clientY > bounds.bottom) closeGlobalSearch();
-});
-window.visualViewport?.addEventListener("resize", syncSearchViewport);
-window.visualViewport?.addEventListener("scroll", syncSearchViewport);
-function scheduleGlobalSearch(event) {
-  if (event.isComposing) return;
-  clearTimeout(globalSearch.timer);
-  globalSearch.timer = setTimeout(() => updateGlobalSearch({ reset: true }), 130);
-}
-globalSearch.input.addEventListener("input", scheduleGlobalSearch);
-globalSearch.input.addEventListener("compositionend", scheduleGlobalSearch);
-document.querySelector("#global-search-clear").addEventListener("click", () => {
-  globalSearch.input.value = "";
-  globalSearch.input.focus({ preventScroll: true });
-  updateGlobalSearch({ reset: true });
-});
-globalSearch.completed.addEventListener("change", () => {
-  const diagnosticOp = diagnostics.start("search.filter_completed", { completed: globalSearch.completed.checked });
-  updateGlobalSearch({ reset: true, diagnosticOp });
-});
-globalSearch.more.addEventListener("click", () => {
-  const previousLimit = globalSearch.limit;
-  globalSearch.limit += 30;
-  updateGlobalSearch();
-  globalSearch.results.children[previousLimit]?.querySelector("[data-search-action]")?.focus();
-});
-globalSearch.dialog.addEventListener("keydown", event => {
-  if (event.isComposing || !["ArrowUp", "ArrowDown", "Enter"].includes(event.key)) return;
-  const selector = globalSearch.mode === "global" ? ".global-search-open" : ".global-search-quick-add";
-  const buttons = [...globalSearch.results.querySelectorAll(selector)];
-  const index = buttons.indexOf(event.target);
-  if (index < 0 && event.target !== globalSearch.input) return;
-  if (event.key === "Enter") {
-    if (index < 0) {
-      event.preventDefault();
-      updateGlobalSearch();
-      globalSearch.results.querySelector(selector)?.click();
-    }
-    return;
-  }
-  event.preventDefault();
-  const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? buttons.length - 1 : index - 1;
-  (buttons[next] || globalSearch.input).focus();
-});
-globalSearch.dialog.addEventListener("click", async event => {
-  const filter = event.target.closest("[data-search-type]");
-  if (filter) {
-    globalSearch.type = filter.dataset.searchType;
-    const diagnosticOp = diagnostics.start("search.filter_type", { filter: globalSearch.type });
-    for (const button of globalSearch.dialog.querySelectorAll("[data-search-type]")) {
-      button.setAttribute("aria-pressed", String(button === filter));
-    }
-    updateGlobalSearch({ reset: true, diagnosticOp });
-    return;
-  }
-  const button = event.target.closest("[data-search-action]");
-  if (!button || globalSearch.busy) return;
-  const [type, ...idParts] = button.closest("[data-search-key]").dataset.searchKey.split(":");
-  const id = idParts.join(":");
-  if (button.dataset.searchAction === "open") {
-    openGlobalSearchResult(type, id);
-    return;
-  }
-  if (button.dataset.searchAction === "pick-list" || button.dataset.searchAction === "pick-project") {
-    const task = tasks.find(item => item.id === id && item.status === "active");
-    if (!task) return;
-    const trigger = button.closest("[data-search-key]").querySelector(".global-search-more-actions");
-    button.closest("[popover]").hidePopover();
-    openSearchDestination(task, button.dataset.searchAction === "pick-list" ? "list" : "project", trigger);
-    return;
-  }
-  globalSearch.busy = true;
-  try {
-    if (button.dataset.searchAction === "add-upcoming") {
-      const task = tasks.find(item => item.id === id && item.status === "active");
-      const date = globalSearch.targetDate;
-      if (!task || !date) return;
-      await taskDb.put({ ...task, dueDate: date, updatedAt: new Date().toISOString() });
-      await refresh();
-      selectUpcomingDate(date, { animate: false });
-      closeGlobalSearch();
-      toast("Завдання додано");
-    } else if (button.dataset.searchAction === "complete") {
-      await completeTask(tasks.find(task => task.id === id && task.status === "active"), {}, button, { fromSearch: true });
-    } else if (["add-today", "remove-today"].includes(button.dataset.searchAction)) {
-      if (!ensureCurrentDay()) {
-        closeGlobalSearch();
-        els.dayChangeConfirm.focus({ preventScroll: true });
-        return;
-      }
-      button.closest("[popover]")?.hidePopover();
-      await setTaskToday(id, button.dataset.searchAction === "add-today", { undoOnRemove: true });
-    } else {
-      button.disabled = true;
-      await deleteTask(id, { preserveDayGroups: true });
-    }
-  } catch (_error) {
-    toast("Не вдалося змінити завдання. Спробуйте ще раз.");
-  } finally {
-    globalSearch.busy = false;
-    updateGlobalSearch({ invalidate: true });
-  }
-});
 
 const quickChecklist = {
   backdrop: document.querySelector("#quick-checklist-backdrop"),
@@ -2990,10 +2619,7 @@ els.listDeleteCancel.addEventListener("click", () => {
 els.listDeleteConfirmButton.addEventListener("click", deleteActiveList);
 window.addEventListener("popstate", event => {
   if (mobileNavigationEnabled()) return;
-  if (globalSearch.destination && !event.state?.globalSearchDestination && globalSearch.desktopOrigin) {
-    restoreMobileNavigation(globalSearch.desktopOrigin);
-    return;
-  }
+  if (restoreDesktopSearchDialog(event.state)) return;
   if (skipCompletedPopstate) { skipCompletedPopstate = false; return; }
   if (!els.completedTasksScreen.hidden) {
     closeCompletedTasks({ fromHistory: true });
@@ -3149,7 +2775,7 @@ els.calendarRangeSelect.addEventListener("change", async () => {
     toast("Не вдалося зберегти період календаря");
   }
 });
-els.editorBack.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true }));
+els.editorBack.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }));
 const taskSelectionMoreTrigger = document.querySelector("#task-selection-more-trigger");
 const taskSelectionMoreMenu = document.querySelector("#task-selection-more-menu");
 const duplicateTaskDialog = document.querySelector("#duplicate-task-dialog");
@@ -3487,7 +3113,7 @@ els.editor.addEventListener("keydown", event => {
   if (descriptionSaveConfirm.hidden) { descriptionSaveConfirm.hidden = false; document.querySelector("#description-save-no").focus(); }
   else descriptionSaveConfirm.hidden = true;
 });
-els.desktopSaveTask.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true }));
+els.desktopSaveTask.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }));
 els.taskProjectSectionSelect.addEventListener("change", updateDesktopSaveState);
 els.selectionClose.addEventListener("click", clearTaskSelection);
 els.selectAllTasks.addEventListener("click", toggleAllVisibleTasks);
@@ -3767,7 +3393,7 @@ document.addEventListener("pointerdown", event => {
 });
 els.form.addEventListener("keydown", event => {
   const editingDescription = els.editor.classList.contains("description-edit-mode");
-  if (event.key === "Escape" && !editingDescription) { event.preventDefault(); saveAndLeaveTaskEditor({ allowEmptyNew: true }); return; }
+  if (event.key === "Escape" && !editingDescription) { event.preventDefault(); saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }); return; }
   if (event.key === "Enter" && !event.shiftKey && event.target.matches("#task-title")) {
     event.preventDefault();
     if (editingDescription) saveDescriptionEdit();
@@ -4279,7 +3905,7 @@ function mobileNavigationState() {
     listId: activeListId,
     projectId: !projectEls.screen.hidden ? activeProjectId : null,
     menu: menuOpen,
-    search: globalSearch.dialog.open ? globalSearch.mode : null,
+    search: openSearchDialogMode(),
     settings: settingsOpen,
     completed: !els.completedTasksScreen.hidden,
     completedWeek: !els.completedTasksScreen.hidden ? completedWeekOffset : 0,
@@ -4498,8 +4124,17 @@ window.addEventListener("popstate", event => {
   if (!mobileNavigationEnabled() || !mobileNavSession) return;
   const entry = event.state;
   if (entry?.dimsTasksNavigation !== mobileNavSession) return;
+  const taskId = mobileNavigationState().taskEditor || mobileNavEntries[mobileNavIndex]?.taskEditor;
+  const searchOrigin = entry.index < mobileNavIndex && !entry.view.taskEditor && !entry.view.search
+    ? searchOriginForTask(taskId) : null;
   mobileNavIndex = entry.index;
-  restoreMobileNavigation(entry.view);
+  if (searchOrigin) {
+    restoreMobileNavigation(searchOrigin).then(() => {
+      if (openSearchDialogMode()) replaceMobileNavigation();
+    });
+  } else {
+    restoreMobileNavigation(entry.view);
+  }
 });
 
 initializeApp({ openStartScreen: true }).then(() => {
