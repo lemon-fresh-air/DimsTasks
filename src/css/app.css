@@ -718,7 +718,7 @@ body.project-screen-open,body.project-editor-open,body.project-tasks-open { over
 .global-search-result { display:flex; flex-wrap:wrap; align-items:start; gap:0 8px; padding:4px 10px; border:1px solid var(--line); border-radius:12px; background:var(--surface); overflow-wrap:anywhere; }
 .global-search-result > .toggle { flex:none; margin-top:6px; }
 .global-search-open { flex:1 1 0; min-width:0; min-height:44px; display:grid; gap:3px; text-align:start; padding:8px 0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; }
-.quick-today-search .global-search-open { cursor:default; }
+.quick-search .global-search-open { cursor:default; }
 .global-search-quick-add { flex:none; width:44px; height:44px; display:grid; place-items:center; border:1px solid var(--line); border-radius:12px; background:var(--selected); color:var(--text); font:400 1.5rem/1 system-ui,sans-serif; cursor:pointer; }
 .global-search-meta,.global-search-preview { color:var(--muted); font-size:.9rem; }
 .global-search-meta .task-today-indicator { margin-inline-start:6px; vertical-align:text-bottom; }
@@ -750,24 +750,27 @@ body.project-screen-open,body.project-editor-open,body.project-tasks-open { over
   #global-search-return { inset:auto 18px 18px auto; }
   #global-search .toast { top:auto; bottom:max(44px,calc((100dvh - 760px)/2 + 12px)); }
 }
-#global-search.quick-today-search {
+#global-search.quick-search {
   --quick-search-offset:clamp(12px,calc(var(--search-viewport-height,100dvh) * .10),64px);
   width:min(460px,calc(100% - 24px)); height:auto;
   max-height:min(550px,calc(var(--search-viewport-height,100dvh) - var(--quick-search-offset) - 12px));
   inset:calc(var(--search-viewport-top,0px) + var(--quick-search-offset)) 0 auto;
   margin:0 auto; border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow-sheet);
 }
-#global-search.quick-today-search .global-search-filters,#global-search.quick-today-search .global-search-completed { display:none; }
-#global-search.quick-today-search > header { min-height:60px; grid-template-columns:minmax(0,1fr) 48px; padding:6px 10px 6px 14px; }
-.quick-today-search #global-search-label { grid-column:1; grid-row:1; }
-.quick-today-search #global-search-close { grid-column:2; grid-row:1; width:48px; height:48px; background:var(--control); cursor:pointer; }
-.quick-today-search #global-search-close > span { position:relative; border:0; transform:none; translate:none; }
-.quick-today-search #global-search-close > span::before,
-.quick-today-search #global-search-close > span::after { content:""; position:absolute; inset:7px 0 auto; height:2px; border-radius:1px; background:currentColor; transform:rotate(45deg); }
-.quick-today-search #global-search-close > span::after { transform:rotate(-45deg); }
-#global-search.quick-today-search .toast { position:absolute; top:auto; bottom:10px; }
+#global-search.quick-search .global-search-filters,#global-search.quick-search .global-search-completed { display:none; }
+#global-search.quick-search .global-search-field { flex:none; }
+#global-search.quick-search .global-search-scroll { padding-bottom:12px; }
+#global-search.quick-search > header { min-height:60px; grid-template-columns:minmax(0,1fr) 48px; padding:6px 10px 6px 14px; }
+.quick-search #global-search-label { grid-column:1; grid-row:1; }
+.quick-search #global-search-close { grid-column:2; grid-row:1; width:48px; height:48px; background:var(--control); cursor:pointer; }
+.quick-search #global-search-close > span { position:relative; border:0; transform:none; translate:none; }
+.quick-search #global-search-close > span::before,
+.quick-search #global-search-close > span::after { content:""; position:absolute; inset:7px 0 auto; height:2px; border-radius:1px; background:currentColor; transform:rotate(45deg); }
+.quick-search #global-search-close > span::after { transform:rotate(-45deg); }
+#global-search.quick-search .toast { position:absolute; top:auto; bottom:10px; }
 @media (prefers-reduced-motion:no-preference) {
-  #global-search.quick-today-search[open] { animation:list-dropdown-mobile-in .2s var(--ease-swipe) both; }
+  #global-search.quick-search[open] { animation:quick-search-in .2s var(--ease-swipe) both; }
+  @keyframes quick-search-in { from { opacity:0; } to { opacity:1; } }
 }
 #project-attach-search { min-width:0; width:100%; min-height:48px; border:0; outline:0; background:transparent; color:var(--text); font:inherit; }
 .project-attach-results { min-height:0; flex:1 1 auto; overflow-y:auto; display:grid; align-content:start; }

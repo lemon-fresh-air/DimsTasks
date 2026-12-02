@@ -358,11 +358,11 @@ function taskTodayActionLabel(manuallyToday, dueToday) {
   return dueToday ? "Зняти ручне додавання" : "Прибрати зі «Сьогодні»";
 }
 
-function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quickToday = false } = {}) {
+function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quickMode = null } = {}) {
   const row = document.createElement("li");
   row.className = "global-search-result";
   row.dataset.searchKey = `${entry.type}:${entry.id}`;
-  const open = quickToday ? document.createElement("div") : searchControl("open", "", entry.title);
+  const open = quickMode ? document.createElement("div") : searchControl("open", "", entry.title);
   open.className = "global-search-open";
   const title = document.createElement("strong");
   appendSearchHighlight(title, entry.title, titleMatches);
@@ -377,9 +377,11 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
     meta.append(sun);
   }
   open.append(title, meta);
-  if (!quickToday) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
-  if (quickToday) {
-    const add = searchControl("add-today", "+", `Додати до «Сьогодні»: ${entry.title}`);
+  if (!quickMode) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
+  if (quickMode) {
+    const today = quickMode === "today";
+    const label = today ? "Додати до «Сьогодні»" : "Додати на вибраний день";
+    const add = searchControl(today ? "add-today" : "add-upcoming", "+", `${label}: ${entry.title}`);
     add.className = "global-search-quick-add";
     row.append(add);
   } else if (entry.type === "task" && !entry.completed) {
@@ -392,7 +394,7 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
   }
   row.append(open);
 
-  if (entry.type === "task" && !quickToday) {
+  if (entry.type === "task" && !quickMode) {
     const actions = document.createElement("div");
     actions.className = "global-search-actions";
     const trigger = document.createElement("button");
