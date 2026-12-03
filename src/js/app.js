@@ -2205,6 +2205,28 @@ async function setTaskToday(id, added, { undoOnRemove = false } = {}) {
     else toast(added ? "Додано до «Сьогодні»" : "Ручне додавання знято");
   } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося змінити «Сьогодні»"); }
 }
+async function toggleSelectedTasksToday(button, records) {
+  if (!ensureCurrentDay()) return;
+  const date = localDateValue();
+  const selected = selectedTasksForToday(records, selectedTaskIds);
+  const added = selected.some(task => task.addedToTodayDate !== date);
+  const updated = selected.map(task => setTaskAddedToToday(task, date, added))
+    .filter((task, index) => task !== selected[index]);
+  if (!updated.length) return;
+  const diagnosticOp = diagnostics.start("task.today", { active: added, count: updated.length });
+  button.disabled = true;
+  try {
+    await diagnostics.bind(diagnosticOp, taskDb.putMany)(updated);
+    await refresh();
+    if (!projectEls.screen.hidden) renderOpenProject();
+    toast(added ? "Додано до «Сьогодні»" : "Ручне додавання знято");
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
+    button.disabled = false;
+    toast("Не вдалося змінити «Сьогодні»");
+  }
+}
+
 function swipeTaskToday(id) {
   const task = tasks.find(item => item.id === id);
   if (!task) return;
@@ -3269,7 +3291,11 @@ els.editor.addEventListener("keydown", event => {
 els.desktopSaveTask.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }));
 els.taskProjectSectionSelect.addEventListener("change", updateDesktopSaveState);
 els.selectionClose.addEventListener("click", clearTaskSelection);
-els.selectAllTasks.addEventListener("click", toggleAllVisibleTasks);
+els.addSelectedToday.addEventListener("click", () => toggleSelectedTasksToday(els.addSelectedToday, visibleTasks()));
+els.selectAllTasks.addEventListener("click", () => {
+  closeTaskSelectionMore({ returnFocus: true });
+  toggleAllVisibleTasks();
+});
 els.groupSelected.addEventListener("click", openTodayGroupDialog);
 els.renameSelectedGroup.addEventListener("click", openTodayGroupRenameDialog);
 els.deleteSelectedGroup.addEventListener("click", openTodayGroupDeleteDialog);

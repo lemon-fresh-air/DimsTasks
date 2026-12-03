@@ -87,8 +87,9 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .group-action[hidden] { display:none; }
 .selection-icon-defs { position:absolute; width:0; height:0; overflow:hidden; }
 .selection-glyph { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-:is(#select-all-tasks,#project-select-all-tasks)[aria-pressed="true"] { position:relative; }
-:is(#select-all-tasks,#project-select-all-tasks)[aria-pressed="true"]::after { content:""; position:absolute; width:9px; height:5px; top:50%; left:50%; border-left:2px solid currentColor; border-bottom:2px solid currentColor; transform:translate(-50%,-70%) rotate(-45deg); }
+:is(button[aria-pressed="false"],button[aria-checked="false"]) .selection-all-check { display:none; }
+.toolbar-action .sun-icon { width:24px; height:24px; }
+.toolbar-action[aria-pressed="true"] > .sun-icon { color:var(--accent); }
 :is(#new-list-cancel,#project-attach-close,#date-picker-close,#time-dialog-close) { position:relative; font-size:0; }
 :is(#new-list-cancel,#project-attach-close,#date-picker-close,#time-dialog-close)::before,
 :is(#new-list-cancel,#project-attach-close,#date-picker-close,#time-dialog-close)::after { content:""; position:absolute; left:50%; top:50%; width:20px; height:2px; border-radius:2px; background:currentColor; }

@@ -5,6 +5,7 @@ const els = {
   selectionClose: document.querySelector("#selection-close"),
   selectionCount: document.querySelector("#selection-count"),
   selectionControls: document.querySelector("#selection-controls"),
+  addSelectedToday: document.querySelector("#add-selected-today"),
   selectAllTasks: document.querySelector("#select-all-tasks"),
   dateSelected: document.querySelector("#date-selected"),
   listSelected: document.querySelector("#list-selected"),
@@ -813,6 +814,17 @@ function renderTaskCardDetails(row, task, taskLists, taskProjects, { contextList
   row.querySelector(".task-open").setAttribute("aria-label", `Відкрити деталі: ${task.title}`);
 }
 
+function selectedTasksForToday(records, selectedIds) {
+  return records.filter(task => selectedIds.has(task.id) && task.status === "active" && !isTaskCompleted(task));
+}
+
+function renderSelectedTodayAction(button, records, selectedIds) {
+  const selected = selectedTasksForToday(records, selectedIds);
+  const date = localDateValue();
+  button.disabled = !selected.length;
+  button.setAttribute("aria-pressed", String(selected.length > 0 && selected.every(task => task.addedToTodayDate === date)));
+}
+
 function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProjects = [], contextList = null, layout = null, selectedGroupIds = new Set(), listSections = []) {
   const active = tasks.filter(task => !isTaskCompleted(task));
   const groupSelection = selectedGroupIds.size > 0;
@@ -839,7 +851,7 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
   els.todayOrderHint.hidden = !groupedToday || !selectionMode;
   const allSelected = active.length > 0 && active.every(task => selectedIds.has(task.id));
   els.selectAllTasks.setAttribute("aria-pressed", String(allSelected));
-  els.selectAllTasks.setAttribute("aria-label", allSelected ? "Зняти вибір з усіх завдань" : "Вибрати всі завдання");
+  renderSelectedTodayAction(els.addSelectedToday, active, selectedIds);
   els.list.classList.toggle("selection-mode", selectionMode);
   const rows = new Map(active.map(task => {
     const row = els.template.content.firstElementChild.cloneNode(true);

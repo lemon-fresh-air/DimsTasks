@@ -23,8 +23,10 @@ const { openTestApp } = require("./e2e-helper");
     await page.mouse.down();
     await page.waitForFunction(() => !document.querySelector("#project-selection-toolbar").hidden);
     await page.mouse.up();
+    await page.click("#project-selection-more-trigger");
     await page.click("#project-select-all-tasks");
     assert.equal(await page.locator("#project-selection-count").textContent(), "Вибрано: 15");
+    await page.click("#project-selection-more-trigger");
     await page.click("#project-select-all-tasks");
     assert.equal(await page.locator("#project-selection-toolbar").isVisible(), false);
 

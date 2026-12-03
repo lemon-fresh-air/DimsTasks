@@ -53,6 +53,7 @@ const projectEls = {
   selectionToolbar: document.querySelector("#project-selection-toolbar"),
   selectionClose: document.querySelector("#project-selection-close"),
   selectionCount: document.querySelector("#project-selection-count"),
+  addSelectedToday: document.querySelector("#project-add-selected-today"),
   selectAll: document.querySelector("#project-select-all-tasks"),
   dateSelected: document.querySelector("#project-date-selected"),
   listSelected: document.querySelector("#project-list-selected"),
@@ -570,7 +571,7 @@ function renderOpenProject() {
   projectEls.tasksExpand.hidden = true;
   projectEls.steps.classList.add("is-expanded");
   projectEls.steps.dataset.previewProjectId = project.id;
-  projectEls.selectAll.setAttribute("aria-pressed", String(steps.length > 0 && steps.every(task => selectedHere.has(task.id))));
+  projectEls.selectAll.setAttribute("aria-checked", String(steps.length > 0 && steps.every(task => selectedHere.has(task.id))));
   projectEls.addNewFirst.checked = project.addNewTasksFirst === true;
   projectEls.hideRoot.checked = project.unsectionedHidden === true;
   projectEls.rootVisibility.setAttribute("aria-pressed", String(project.unsectionedHidden === true));
@@ -610,7 +611,10 @@ function renderOpenProject() {
   projectEls.selectionToolbar.hidden = selectedHere.size === 0;
   projectEls.screen.querySelector(".project-screen-header").hidden = selectedHere.size > 0;
   projectEls.selectionCount.textContent = `Вибрано: ${selectedHere.size}`;
-  projectEls.selectionMore.hidden = project.status !== "active";
+  renderSelectedTodayAction(projectEls.addSelectedToday, steps, selectedHere);
+  for (const action of projectEls.selectionMoreMenu.querySelectorAll('[role="menuitem"]')) {
+    action.hidden = project.status !== "active";
+  }
   if (!selectedHere.size) closeProjectSelectionMore();
   projectEls.listOptions.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption));
   const currentListId = selectedTasksListId(tasks, selectedHere);
@@ -1856,7 +1860,9 @@ projectEls.taskList.addEventListener("click", async event => {
 });
 
 projectEls.selectionClose.addEventListener("click", clearTaskSelection);
+projectEls.addSelectedToday.addEventListener("click", () => toggleSelectedTasksToday(projectEls.addSelectedToday, projectSteps(activeProjectId)));
 projectEls.selectAll.addEventListener("click", () => {
+  closeProjectSelectionMore({ focus: true });
   const ids = projectSteps(activeProjectId).map(task => task.id);
   const allSelected = ids.length > 0 && ids.every(id => selectedTaskIds.has(id));
   selectedTaskIds = allSelected ? new Set() : new Set(ids);
@@ -1887,7 +1893,7 @@ projectEls.selectionMoreTrigger.addEventListener("click", () => {
   projectEls.addToExisting.disabled = !projects.some(project => project.status === "active" && project.id !== activeProjectId);
   projectEls.selectionMoreMenu.hidden = !open;
   projectEls.selectionMoreTrigger.setAttribute("aria-expanded", String(open));
-  if (open) projectEls.selectionMoreMenu.querySelector("button:not(:disabled)")?.focus();
+  if (open) projectEls.selectionMoreMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
 });
 projectEls.addToExisting.addEventListener("click", () => openCreateFromStepsDialog("existing"));
 projectEls.createFromSteps.addEventListener("click", () => openCreateFromStepsDialog("new"));

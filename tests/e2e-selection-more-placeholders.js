@@ -60,7 +60,44 @@ const { openTestApp } = require("./e2e-helper");
     await checkPlaceholder("#project-section-selection-toolbar");
     await page.evaluate(id => selectTask(id), ids.stepId);
     await page.locator("#project-selection-toolbar").waitFor({ state: "visible" });
-    assert.equal(await page.locator("#project-selection-more-menu button").count(), 4);
+    const projectSun = page.locator("#project-add-selected-today");
+    assert.equal(await projectSun.locator(".sun-icon").evaluate(icon => getComputedStyle(icon).width), "24px");
+    await page.click("#project-selection-more-trigger");
+    assert.equal(await page.locator("#project-selection-more-menu button").count(), 5);
+    assert.equal(await page.locator("#project-select-all-tasks").getAttribute("aria-checked"), "true");
+    await page.keyboard.press("Escape");
+    await projectSun.click();
+    await page.waitForFunction(id => tasks.some(task => task.id === id && task.addedToTodayDate === localDateValue()), ids.stepId);
+    await page.click("#project-selection-close");
+
+    await page.evaluate(({ listId, taskId }) => { openList(listId); selectTask(taskId); }, ids);
+    const listSun = page.locator("#add-selected-today");
+    await page.click("#task-selection-more-trigger");
+    await page.click("#select-all-tasks");
+    assert.equal(await page.locator("#task-selection-more-menu").isHidden(), true);
+    await listSun.click();
+    await page.waitForFunction(id => tasks.some(task => task.id === id && task.addedToTodayDate === localDateValue()), ids.taskId);
+
+    await page.reload();
+    const saved = await page.evaluate(async ({ taskId, stepId }) => {
+      const records = (await taskDb.all()).filter(task => [taskId, stepId].includes(task.id));
+      return records.map(task => ({ dueDate: task.dueDate, added: task.addedToTodayDate === localDateValue() }));
+    }, ids);
+    assert.deepEqual(saved, [{ dueDate: null, added: true }, { dueDate: null, added: true }]);
+
+    await page.evaluate(async ({ listId, taskId }) => {
+      const task = tasks.find(task => task.id === taskId);
+      await taskDb.put({ ...task, dueDate: localDateValue() });
+      await refresh();
+      openList(listId);
+      selectTask(taskId);
+    }, ids);
+    assert.equal(await listSun.getAttribute("aria-pressed"), "true");
+    await listSun.click();
+    await page.waitForFunction(id => tasks.some(task => task.id === id && !task.addedToTodayDate && task.dueDate === localDateValue()), ids.taskId);
+    assert.equal(await listSun.getAttribute("aria-pressed"), "false");
+    await page.click("#nav-today");
+    await page.locator(`#task-list .swipe-row[data-id="${ids.taskId}"]`).waitFor();
     assert.deepEqual(errors, []);
     console.log("selection overflow placeholders: passed");
   } finally { await browser.close(); }
