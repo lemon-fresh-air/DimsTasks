@@ -10,7 +10,7 @@ const { openTestApp } = require("./e2e-helper");
       return { markdown: richSerialize(holder), paragraphs: holder.querySelectorAll("p").length };
     });
     assert.deepEqual(repaired, { markdown: "- [ ] Осиротілий текст", paragraphs: 0 });
-    await page.locator("#add-task-btn").click();
+    await page.openFullTaskEditor();
     await page.locator("#task-title").fill("Перевірити чекліст");
     await page.locator("#task-editor-back").click();
     const card = page.locator(".swipe-row").filter({ hasText: "Перевірити чекліст" }).first();

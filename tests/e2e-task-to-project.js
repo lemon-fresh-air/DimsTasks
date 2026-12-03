@@ -4,7 +4,7 @@ const { openTestApp } = require("./e2e-helper");
 (async () => {
   const { browser, page, errors } = await openTestApp();
   try {
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     assert.equal(await page.locator("#task-convert-project").isHidden(), true);
     await page.fill("#task-title", "Початкове завдання");
     await page.click("#task-editor-back");
@@ -64,7 +64,7 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal((await page.evaluate(async () => taskDb.all())).length, 0);
     await page.click("#project-back");
     await page.click("#nav-inbox");
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.fill("#task-title", "Сусіднє завдання");
     await page.click("#task-editor-back");
     await page.locator("#task-editor").waitFor({ state: "hidden" });

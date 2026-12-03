@@ -7,6 +7,7 @@ let todayDefaultListId = INBOX_LIST_ID;
 let returnOverdueToInbox = false;
 let projectPreview = false;
 let showCompletedProjects = false;
+let inboxContinuousAdd = false;
 let todayTaskCreationMode = "sun";
 let startScreen = "inbox";
 let manualTheme = "light";
@@ -416,6 +417,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   returnOverdueToInbox = await settingsDb.returnOverdueToInbox();
   projectPreview = await settingsDb.projectPreview();
   showCompletedProjects = await settingsDb.showCompletedProjects();
+  inboxContinuousAdd = await settingsDb.inboxContinuousAdd();
   todayTaskCreationMode = await settingsDb.todayTaskCreationMode();
   startScreen = await settingsDb.startScreen();
   calendarRangeMode = await settingsDb.calendarRange();
@@ -426,6 +428,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   els.returnOverdueToggle.checked = returnOverdueToInbox;
   els.projectPreviewToggle.checked = projectPreview;
   els.showCompletedProjectsToggle.checked = showCompletedProjects;
+  els.inboxContinuousAddToggle.checked = inboxContinuousAdd;
   els.todayTaskCreationSelect.value = todayTaskCreationMode;
   els.startScreenSelect.value = startScreen;
   els.calendarRangeSelect.value = calendarRangeMode;
@@ -1685,10 +1688,9 @@ for (const field of [els.input, els.quickTaskTitle]) {
   field.addEventListener("paste", event => {
     if (field === els.input && els.editor.dataset.taskId) return;
     const text = event.clipboardData?.getData("text/plain");
-    if (!text || !/[\\r\n]/.test(text)) return;
+    if (!text || !/[\r\n]/.test(text)) return;
     event.preventDefault();
     field.dataset.multilinePaste = "true";
-    field.removeAttribute("maxlength");
     field.setRangeText(text.replace(/\r\n?/g, "\n"), field.selectionStart, field.selectionEnd, "end");
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -1700,9 +1702,15 @@ els.quickTaskTitle.addEventListener("input", () => {
 
 async function createFromTaskTitle(field, save) {
   if (taskCreationPending) return false;
-  const titles = field.dataset.multilinePaste
-    ? field.value.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean)
-    : [field.value.trim()].filter(Boolean);
+  const lines = field.value.split(/\r\n?|\n/).map(line => line.trim());
+  const longLine = lines.findIndex(line => line.length > TASK_TITLE_LIMIT);
+  if (longLine !== -1) {
+    const label = lines.filter(Boolean).length > 1 ? `Рядок ${longLine + 1}` : "Назва";
+    toast(`${label} — максимум ${TASK_TITLE_LIMIT} символів`);
+    field.focus();
+    return false;
+  }
+  const titles = lines.filter(Boolean);
   if (!titles.length) { field.focus(); return false; }
   taskCreationPending = true;
   try {
@@ -2321,6 +2329,10 @@ els.add.addEventListener("contextmenu", event => event.preventDefault());
 els.add.addEventListener("click", () => {
   if (Date.now() < suppressAddClickUntil) { suppressAddClickUntil = 0; return; }
   if (!fabCreateMenu.hidden) { closeFabCreateMenu(); return; }
+  if (activeListId === INBOX_LIST_ID && upcoming.screen.hidden) {
+    openQuickTask({ kind: "inbox", listId: INBOX_LIST_ID });
+    return;
+  }
   openNewTaskEditor(
     isDayList() ? validTodayDefaultListId() : activeListId,
     upcoming.screen.hidden ? activeListId : "upcoming"
@@ -2842,6 +2854,19 @@ els.returnOverdueToggle.addEventListener("change", async () => {
     els.returnOverdueToggle.checked = previous;
     toast("Не вдалося зберегти налаштування");
   }
+});
+els.inboxContinuousAddToggle.addEventListener("change", async () => {
+  const toggle = els.inboxContinuousAddToggle;
+  const diagnosticOp = diagnostics.start("settings.inbox_continuous_add");
+  toggle.disabled = true;
+  try {
+    await diagnostics.bind(diagnosticOp, settingsDb.setInboxContinuousAdd)(toggle.checked);
+    inboxContinuousAdd = toggle.checked;
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
+    toggle.checked = inboxContinuousAdd;
+    toast("Не вдалося зберегти налаштування");
+  } finally { toggle.disabled = false; }
 });
 els.todayTaskCreationSelect.addEventListener("change", async () => {
   const diagnosticOp = diagnostics.start("settings.today_task_creation_select");
@@ -3553,6 +3578,7 @@ window.visualViewport?.addEventListener("scroll", syncQuickTaskViewport);
 window.addEventListener("resize", syncQuickTaskViewport);
 function openQuickTask(target, title = "") {
   quickTaskTarget = target;
+  els.quickTaskDetails.hidden = target.kind !== "inbox";
   els.quickTaskForm.reset();
   delete els.quickTaskTitle.dataset.multilinePaste;
   els.quickTaskTitle.value = title;
@@ -3566,6 +3592,17 @@ function closeQuickTask() {
   quickTaskTarget = null;
   els.quickTaskForm.reset();
 }
+els.quickTaskDetails.addEventListener("click", () => {
+  if (taskCreationPending || quickTaskTarget?.kind !== "inbox") return;
+  const title = els.quickTaskTitle.value;
+  const description = els.quickTaskDescription.value;
+  closeQuickTask();
+  openNewTaskEditor(INBOX_LIST_ID);
+  els.input.value = title;
+  els.description.value = description;
+  if (title.includes("\n")) els.input.dataset.multilinePaste = "true";
+  updateDesktopSaveState();
+});
 els.quickTaskCancel.addEventListener("click", () => {
   diagnostics.capture("operation.cancelled", diagnostics.start("task.quick_create"));
   closeQuickTask();
@@ -3574,7 +3611,7 @@ els.quickTaskBackdrop.addEventListener("click", event => { if (event.target === 
 els.quickTaskForm.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); closeQuickTask(); }
   if (event.key === "Enter" && !event.isComposing && event.target === els.quickTaskTitle) {
-    if (event.shiftKey && els.quickTaskTitle.dataset.multilinePaste) return;
+    if (event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
     const submit = els.quickTaskForm.querySelector('[type="submit"]');
@@ -3639,8 +3676,17 @@ async function saveQuickTasks(titles) {
     toast("Не вдалося додати завдання");
     return false;
   } finally { submit.disabled = false; }
-  closeQuickTask();
+  const continueInInbox = target.kind === "inbox" && inboxContinuousAdd;
+  if (quickTaskTarget === target && !continueInInbox) closeQuickTask();
   await refresh().catch(error => diagnostics.error(diagnosticOp, error));
+  if (quickTaskTarget === target && continueInInbox) {
+    if (activeListId === INBOX_LIST_ID && upcoming.screen.hidden) {
+      openQuickTask(target);
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        els.quickTaskForm.animate({ opacity: [0.3, 1] }, { duration: 330, easing: "ease-out" });
+      }
+    } else closeQuickTask();
+  }
   if (target.kind === "project-section") renderOpenProject();
   if (target.kind === "upcoming") selectUpcomingDate(target.date, { animate: false });
   toast("Завдання додано");

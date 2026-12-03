@@ -699,6 +699,11 @@ const settingsDb = {
     const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
     return settings?.returnOverdueToInbox === true;
   },
+  inboxContinuousAdd: async () => {
+    const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
+    return settings?.inboxContinuousAdd === true;
+  },
+  setInboxContinuousAdd: enabled => updateWorkflowSettings({ inboxContinuousAdd: enabled }),
   todayTaskCreationMode: async () => {
     const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
     return TODAY_TASK_CREATION_MODES.includes(settings?.todayTaskCreationMode) ? settings.todayTaskCreationMode : "sun";

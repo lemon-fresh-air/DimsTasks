@@ -138,7 +138,7 @@
       <textarea id="quick-task-title" rows="1" autocomplete="off" inputmode="text" enterkeyhint="done" required></textarea>
       <label for="quick-task-description">Опис</label>
       <textarea id="quick-task-description" rows="3"></textarea>
-      <div class="quick-task-actions"><button id="quick-task-cancel" type="button">Скасувати</button><button type="submit">Додати</button></div>
+      <div class="quick-task-actions"><button id="quick-task-details" type="button" hidden>Деталі</button><button id="quick-task-cancel" type="button">Скасувати</button><button type="submit">Додати</button></div>
     </form>
   </section>
 </div>
@@ -273,6 +273,11 @@
           <span aria-hidden="true"></span>
         </label>
       </div>
+      <label class="settings-row overdue-setting" for="inbox-continuous-add-toggle">
+        <span class="inbox-icon" aria-hidden="true"></span>
+        <span class="settings-copy"><strong>Додавати завдання одне за одним у «Нові»</strong><small>Після збереження залишати вікно відкритим</small></span>
+        <span class="theme-switch"><input id="inbox-continuous-add-toggle" type="checkbox" role="switch"><span aria-hidden="true"></span></span>
+      </label>
       <label class="settings-row start-screen-setting" for="today-task-creation-select">
         <span class="sun-icon" aria-hidden="true"></span>
         <span class="settings-copy"><strong>Нові завдання на «Сьогодні»</strong><small>Дата й сонечко під час створення</small></span>
@@ -497,7 +502,7 @@
     <div class="task-title-row">
       <button id="detail-toggle" class="toggle detail-toggle" type="button" aria-label="Позначити виконаною" hidden><span>✓</span></button>
       <label class="sr-only" for="task-title">Назва завдання</label>
-      <textarea id="task-title" name="title" rows="1" maxlength="160" placeholder="Назва завдання" required></textarea>
+      <textarea id="task-title" name="title" rows="1" placeholder="Назва завдання" required></textarea>
     </div>
     <div class="detail-fields" hidden>
       <div class="task-description-controls">

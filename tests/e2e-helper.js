@@ -18,6 +18,14 @@ async function openTestApp({ executablePath = chrome } = {}) {
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(pathToFileURL(path.resolve("dist/index.html")).href, { waitUntil: "networkidle" });
+  page.openFullTaskEditor = async () => {
+    await page.locator("#add-task-btn").click();
+    const details = page.locator("#quick-task-details");
+    const editor = page.locator("#task-editor");
+    await details.or(editor).filter({ visible: true }).first().waitFor();
+    if (await details.isVisible()) await details.click();
+    await editor.waitFor();
+  };
   page.addProjectStep = async (title, sectionId = null) => {
     const selector = sectionId ? `[data-section-id="${sectionId}"] .list-section-add` : ".project-root-heading .list-section-add";
     await page.locator(selector).click();

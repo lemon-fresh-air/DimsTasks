@@ -109,7 +109,7 @@ DimsTasks зберігає доменні об'єкти в чотирьох ок
 Поведінка прострочених задач зберігається окремим записом:
 
 ```js
-{ id: "workflow", entityVersion, returnOverdueToInbox, projectPreview, showCompletedProjects, todayTaskCreationMode, createdAt, updatedAt }
+{ id: "workflow", entityVersion, returnOverdueToInbox, projectPreview, showCompletedProjects, todayTaskCreationMode, inboxContinuousAdd, createdAt, updatedAt }
 ```
 
 `returnOverdueToInbox` за замовчуванням `false`. Коли значення `true`, активні прострочені задачі з інших списків без `returnedToInboxAt` один раз переносяться до кореня Інбоксу стабільним порядком перед його наявними задачами. Вимкнення не скасовує виконаних перенесень.
@@ -167,6 +167,8 @@ DimsTasks зберігає доменні об'єкти в чотирьох ок
 `customFields` призначене для атрибутів, які ще не стали частиною стабільного домену. Важливі поля, за якими фільтрують, сортують або будують бізнес-правила, мають бути явними полями сутності.
 
 ## Резервна копія
+
+Формат 29 зберігає перемикач `inboxContinuousAdd` у записі `workflow`. Значення `true` залишає міні-вікно додавання через «+» у списку «Нові» відкритим після збереження. Старі копії без поля використовують `false`.
 
 Формат 27 зберігає структуру перетвореного проєкту в `savedProjectLayout` і належність кроків у `savedSteps[].projectSectionId`. Старі копії читаються без цих полів. Версія IndexedDB не змінюється.
 

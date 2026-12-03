@@ -105,7 +105,7 @@ async function dbOperation(page, operation, payload) {
   assert.deepEqual(toggled.map(item => `${item.id}:${item.position}`), repeat.map(item => `${item.id}:${item.position}`), "toggle cycle must not raise tasks again");
 
   await page.reload({ waitUntil: "networkidle" });
-  await page.click("#add-task-btn");
+  await page.openFullTaskEditor();
   await page.fill("#task-title", "new-eighth");
   await page.click("#task-editor-back");
   await page.waitForSelector("#task-editor", { state: "hidden" });

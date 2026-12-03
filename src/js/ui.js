@@ -49,6 +49,7 @@ const els = {
   quickTaskForm: document.querySelector("#quick-task-form"),
   quickTaskTitle: document.querySelector("#quick-task-title"),
   quickTaskDescription: document.querySelector("#quick-task-description"),
+  quickTaskDetails: document.querySelector("#quick-task-details"),
   quickTaskCancel: document.querySelector("#quick-task-cancel"),
   form: document.querySelector("#task-form"),
   input: document.querySelector("#task-title"),
@@ -182,6 +183,7 @@ const els = {
   systemThemeToggle: document.querySelector("#system-theme-toggle"),
   themeToggle: document.querySelector("#theme-toggle"),
   themeLabel: document.querySelector("#theme-label"),
+  inboxContinuousAddToggle: document.querySelector("#inbox-continuous-add-toggle"),
   returnOverdueToggle: document.querySelector("#return-overdue-toggle"),
   projectPreviewToggle: document.querySelector("#project-preview-toggle"),
   showCompletedProjectsToggle: document.querySelector("#show-completed-projects-toggle"),
@@ -882,7 +884,7 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
       const name = document.createElement("span");
       name.className = "today-group-name";
       name.textContent = groupTitle;
-      label.append(name, " · ", count);
+      label.append(name, "\u00a0", count);
       toggle.append(label);
       const add = document.createElement("button");
       add.type = "button";
@@ -1017,6 +1019,8 @@ function resizeDescription() {
   taskDescriptionToggle.textContent = expanded ? "Згорнути опис" : "Розгорнути опис";
 }
 
+const TASK_TITLE_LIMIT = 240;
+
 function resizeTaskTitle() {
   els.input.style.height = "auto";
   els.input.style.height = `${els.input.scrollHeight}px`;
@@ -1028,7 +1032,7 @@ function openNewTaskEditor(listId, originListId = listId) {
   els.editor.classList.remove("detail-mode");
   els.editor.dataset.taskId = "";
   delete els.input.dataset.multilinePaste;
-  els.input.maxLength = 160;
+  els.input.removeAttribute("maxlength");
   els.editor.dataset.originListId = originListId;
   els.form.reset();
   els.description.value = "";
@@ -1066,7 +1070,7 @@ function openTaskDetails(task) {
   els.editor.classList.add("detail-mode");
   els.editor.dataset.taskId = task.id;
   delete els.input.dataset.multilinePaste;
-  els.input.maxLength = 160;
+  els.input.maxLength = TASK_TITLE_LIMIT;
   els.editor.dataset.pendingProjectId = "";
   delete els.editor.dataset.originListId;
   els.form.reset();

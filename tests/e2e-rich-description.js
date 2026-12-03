@@ -16,7 +16,7 @@ const { openTestApp } = require("./e2e-helper");
       window.fetch = async (url, options) => String(url).startsWith("https://www.youtube.com/oembed?")
         ? { ok: true, json: async () => ({ title: "Назва відео" }) } : window.originalFetch(url, options);
     });
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.fill("#task-title", "Нотатка");
     await page.locator("#task-description-edit").click();
     await page.keyboard.type("3) ");

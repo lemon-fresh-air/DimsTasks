@@ -43,7 +43,7 @@ const { openTestApp } = require("./e2e-helper");
     }
 
     await page.click("#nav-inbox");
-    await add.click();
+    await page.openFullTaskEditor();
     await paste(title, "Чернетка 1\nЧернетка 2");
     await page.locator("#task-actions-trigger").click();
     const discard = page.locator("#task-delete");
@@ -53,12 +53,12 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(await dialog.isVisible(), false);
     assert.equal((await readTasks()).length, 0);
 
-    await add.click();
+    await page.openFullTaskEditor();
     assert.equal(await title.inputValue(), "");
     const longLine = "3. " + "довгий текст ".repeat(18).trim();
-    const draft = "  1. Рядок \r\n\r\n • 2. Рядок \r\n" + longLine;
+    const draft = "  1. Рядок \r\n\r\n • 2. Рядок \r" + longLine;
     await paste(title, draft);
-    const normalized = draft.replaceAll("\r\n", "\n");
+    const normalized = draft.replace(/\r\n?/g, "\n");
     assert.equal(await title.inputValue(), normalized);
     await title.press("Enter");
     await cancel.click();
@@ -80,17 +80,17 @@ const { openTestApp } = require("./e2e-helper");
     assert.deepEqual(await page.locator("#task-list .task-text").allTextContents(), inboxTitles);
     assert.deepEqual((await readTasks()).sort((a, b) => a.position - b.position).map(task => task.title), inboxTitles);
 
-    await add.click();
+    await page.openFullTaskEditor();
     await title.fill("Введено вручну");
     await title.press("Enter");
     await editor.waitFor({ state: "hidden" });
-    await add.click();
+    await page.openFullTaskEditor();
     await paste(title, "Один рядок", false);
     // Synthetic paste does not perform the browser's default text insertion.
     await page.keyboard.insertText("Один рядок");
     await title.press("Enter");
     await editor.waitFor({ state: "hidden" });
-    await add.click();
+    await page.openFullTaskEditor();
     await paste(title, "Лишився один\nВилучено");
     await title.fill("\n  Лишився один  \n");
     await title.press("Enter");
@@ -210,6 +210,19 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal((await readTasks()).length, savedCount);
     assert.deepEqual(await page.evaluate(() => [2, 5, 11, 21, 24, 25].map(taskBatchLabel)),
       ["Додати 2 завдання", "Додати 5 завдань", "Додати 11 завдань", "Додати 21 завдання", "Додати 24 завдання", "Додати 25 завдань"]);
+    await page.click("#nav-inbox");
+    await page.openFullTaskEditor();
+    await title.fill("Набрано 1");
+    await title.press("Shift+Enter");
+    await page.keyboard.insertText("Набрано 2");
+    await back.click();
+    await accept();
+    await editor.waitFor({ state: "hidden" });
+    assert.deepEqual((await records("Набрано")).map(task => task.title), ["Набрано 1", "Набрано 2"]);
+    await page.reload();
+    await page.click("#nav-inbox");
+    assert.deepEqual(await page.locator("#task-list .task-text").filter({ hasText: "Набрано" }).allTextContents(), ["Набрано 1", "Набрано 2"]);
+
     assert.deepEqual(errors, []);
     console.log("Task batch creation passed");
   } finally {

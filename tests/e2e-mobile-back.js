@@ -50,7 +50,7 @@ const { openTestApp } = require("./e2e-helper");
     await page.waitForFunction(() => !history.state?.view.settings && document.querySelector("#settings-open").getAttribute("aria-expanded") === "false");
     await page.evaluate(() => history.back());
     await page.waitForFunction(() => !history.state?.view.menu && document.querySelector("#main-menu-open").getAttribute("aria-expanded") === "false");
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.waitForFunction(() => history.state?.view.taskEditor === "new");
     await page.fill("#task-title", "Завдання для жесту");
     await page.evaluate(() => history.back());

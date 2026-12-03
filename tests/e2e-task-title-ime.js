@@ -4,7 +4,7 @@ const { openTestApp } = require("./e2e-helper");
 (async () => {
   const { browser, page, errors } = await openTestApp();
   try {
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     const title = page.locator("#task-title");
     await title.fill("Назва завдання");
     await title.evaluate(input => input.setSelectionRange(6, 6));

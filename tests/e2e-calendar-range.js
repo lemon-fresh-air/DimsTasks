@@ -5,7 +5,7 @@ const { openTestApp } = require("./e2e-helper");
 (async () => {
   const { browser, page, errors } = await openTestApp();
   try {
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.click("#date-picker-open");
     const month = await page.locator("#calendar-grid button[data-date]").evaluateAll(nodes => nodes.map(node => node.dataset.date));
     assert.equal(month[0], await page.evaluate(() => localDateValue(calendarWeekStart(new Date()))));
@@ -24,7 +24,7 @@ const { openTestApp } = require("./e2e-helper");
       await page.waitForFunction(expected => calendarRangeMode === expected, mode);
       await page.click("#settings-close");
       await page.click("#main-menu-close");
-      await page.click("#add-task-btn");
+      await page.openFullTaskEditor();
       await page.click("#date-picker-open");
       assert.equal(await page.locator("#calendar-grid button[data-date]").count(), count);
       assert.equal(await page.locator("#calendar-grid button[data-date]").first().getAttribute("data-date"),

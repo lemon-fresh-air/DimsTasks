@@ -4,7 +4,7 @@ const { openTestApp } = require("./e2e-helper");
 (async () => {
   const { browser, page, errors } = await openTestApp();
   try {
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.fill("#task-title", "Наявне в Нові");
     await page.click("#task-editor-back");
     await page.locator("#task-editor").waitFor({ state: "hidden" });

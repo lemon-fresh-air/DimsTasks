@@ -158,6 +158,19 @@ test("backup preserves saved steps and rejects malformed snapshots", async () =>
   assert.deepEqual(Array.from(legacy.tasks[0].savedSteps), []);
 });
 
+test("backup preserves the inbox continuous-add preference and validates its type", async () => {
+  const payload = { format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION };
+  const withPreference = inboxContinuousAdd => {
+    const settings = data.settings.map(record => record.id === "workflow" ? { ...record, inboxContinuousAdd } : record);
+    return { ...payload, data: { ...data, settings } };
+  };
+  for (const enabled of [true, false]) {
+    const restored = await parseBackup(file(withPreference(enabled)));
+    assert.equal(restored.settings.find(record => record.id === "workflow").inboxContinuousAdd, enabled);
+  }
+  await assert.rejects(parseBackup(file(withPreference("true"))), /workflow/);
+});
+
 test("current backup round-trip parser preserves appearance, workflow, and return marker", async () => {
   const restored = await parseBackup(file({ format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data }));
   assert.equal(restored.settings[0].useSystemTheme, false);

@@ -82,7 +82,7 @@ const { openTestApp } = require("./e2e-helper");
     await page.reload({ waitUntil: "networkidle" });
     assert.equal((await page.evaluate(async () => taskDb.all())).length, 2);
     await page.click("#nav-inbox");
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.fill("#task-title", "Сусіднє завдання");
     assert.equal(await page.locator("#task-saved-steps").isHidden(), true);
     await page.click("#task-editor-back");

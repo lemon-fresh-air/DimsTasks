@@ -26,7 +26,7 @@ const { openTestApp } = require("./e2e-helper");
     await page.waitForFunction(() => Boolean(tasks[0]?.projectId));
     assert.equal(await page.locator("#task-project-value").textContent(), "Тестовий проєкт");
     await page.click("#task-editor-back");
-    await page.click("#add-task-btn");
+    await page.openFullTaskEditor();
     await page.locator("#task-actions-trigger").waitFor({ state: "visible" });
     await page.click("#task-actions-trigger");
     await page.click("#task-attach-project");
