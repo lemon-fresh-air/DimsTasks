@@ -54,17 +54,34 @@ const data = {
   settings: [{ ...base("appearance"), theme: "dark", useSystemTheme: false }, { ...base("workflow"), returnOverdueToInbox: true }, { ...base("navigation"), startScreen: "projects" }]
 };
 
+test("backup retains project step visibility and accepts older backups without the flag", async () => {
+  const { createProject, createTask } = vm.runInContext("({ createProject, createTask })", context);
+  const project = createProject({ id: "project", title: "Проєкт" });
+  const step = createTask({ id: "step", projectId: project.id, projectPosition: 0, title: "Крок", showOutsideProject: true });
+  const payload = { format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION,
+    data: { ...structuredClone(data), projects: [project], tasks: [step] } };
+  assert.equal((await parseBackup(file(payload))).tasks[0].showOutsideProject, true);
+  step.showOutsideProject = 1;
+  await assert.rejects(parseBackup(file(payload)), /Некоректне завдання/);
+  delete step.showOutsideProject;
+  const legacy = await parseBackup(file({ ...payload, formatVersion: 29 }));
+  assert.equal(createTask(legacy.tasks[0]).showOutsideProject, false);
+});
+
 test("backup preserves saved project sections and rejects invalid section references", async () => {
   const current = completeBackupFields(structuredClone(data));
   const task = current.tasks[0];
   task.savedProjectLayout = { projectSections: [{ id: "work", title: "Робота", collapsed: true }],
     unsectionedPosition: 1, unsectionedCollapsed: false, unsectionedHidden: false };
   task.savedSteps = [{ title: "Крок", description: "", status: "active", listId: "inbox",
-    sectionId: null, projectSectionId: "work" }];
+    sectionId: null, projectSectionId: "work", showOutsideProject: true }];
   const payload = { format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data: current };
   const restored = (await parseBackup(file(payload))).tasks[0];
   assert.deepEqual(JSON.parse(JSON.stringify(restored.savedProjectLayout)), task.savedProjectLayout);
   assert.deepEqual(JSON.parse(JSON.stringify(restored.savedSteps)), task.savedSteps);
+  task.savedSteps[0].showOutsideProject = "true";
+  await assert.rejects(parseBackup(file(payload)), /Некоректне завдання/);
+  task.savedSteps[0].showOutsideProject = true;
   task.savedSteps[0].projectSectionId = "missing";
   await assert.rejects(parseBackup(file(payload)), /Некоректне завдання/);
   delete task.savedSteps[0].projectSectionId;

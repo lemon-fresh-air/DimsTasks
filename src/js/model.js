@@ -104,7 +104,7 @@ function todayTaskDates(date, mode) {
   return { dueDate: mode === "sun" ? null : date, addedToTodayDate: mode === "date" ? null : date };
 }
 function createTask(values = {}) {
-  return { ...baseRecord(values), ...values, listId: values.listId || INBOX_LIST_ID, sectionId: values.sectionId || null, projectId: values.projectId || null, projectSectionId: values.projectId ? values.projectSectionId || null : null, title: String(values.title || "").trim(), description: values.description || "", status: values.status || "active", completedAt: values.completedAt || null, dueDate: values.dueDate || null, dueTime: values.dueDate && values.dueTime ? values.dueTime : null, addedToTodayDate: values.addedToTodayDate || null, position: Number.isFinite(values.position) ? values.position : 0, todayPosition: Number.isSafeInteger(values.todayPosition) && values.todayPosition >= 0 ? values.todayPosition : null, projectPosition: Number.isFinite(values.projectPosition) ? values.projectPosition : null, returnedToInboxAt: values.returnedToInboxAt || null, savedSteps: values.savedSteps ?? [], savedProjectLayout: values.savedProjectLayout ?? null };
+  return { ...baseRecord(values), ...values, listId: values.listId || INBOX_LIST_ID, sectionId: values.sectionId || null, projectId: values.projectId || null, showOutsideProject: Boolean(values.projectId) && values.showOutsideProject === true, projectSectionId: values.projectId ? values.projectSectionId || null : null, title: String(values.title || "").trim(), description: values.description || "", status: values.status || "active", completedAt: values.completedAt || null, dueDate: values.dueDate || null, dueTime: values.dueDate && values.dueTime ? values.dueTime : null, addedToTodayDate: values.addedToTodayDate || null, position: Number.isFinite(values.position) ? values.position : 0, todayPosition: Number.isSafeInteger(values.todayPosition) && values.todayPosition >= 0 ? values.todayPosition : null, projectPosition: Number.isFinite(values.projectPosition) ? values.projectPosition : null, returnedToInboxAt: values.returnedToInboxAt || null, savedSteps: values.savedSteps ?? [], savedProjectLayout: values.savedProjectLayout ?? null };
 }
 function duplicateTask(source, { listId, sectionId = null, position = 0 }) {
   return createTask({
@@ -120,6 +120,7 @@ function validSavedSteps(value) {
     && typeof step.title === "string" && Boolean(step.title.trim()) && typeof step.description === "string"
     && ["active", "completed"].includes(step.status) && typeof step.listId === "string" && Boolean(step.listId)
     && (step.sectionId === null || typeof step.sectionId === "string" && Boolean(step.sectionId))
+    && (step.showOutsideProject === undefined || typeof step.showOutsideProject === "boolean")
     && (step.projectSectionId == null || typeof step.projectSectionId === "string" && Boolean(step.projectSectionId)));
 }
 function validProjectSections(value) {
@@ -213,7 +214,7 @@ function restoredProjectSteps(snapshot, projectId, lists, sections, records) {
     positions.set(scope, position);
     return createTask({ title: step.title, description: step.description, status: step.status,
       completedAt: step.status === "completed" ? completedAt : null, listId, sectionId,
-      projectId, projectSectionId: step.projectSectionId ?? null, projectPosition, position });
+      projectId, projectSectionId: step.projectSectionId ?? null, showOutsideProject: step.showOutsideProject, projectPosition, position });
   });
 }
 function taskFromProject(project) {
@@ -233,7 +234,7 @@ function projectToTaskChanges(project, records, choice, updatedAt) {
     const isInboxRoot = taskOrderScope(task) === `${INBOX_LIST_ID}\u0000`;
     if (!isStep && !isInboxRoot) return task;
     return { ...task,
-      ...(isStep ? { projectId: null, projectSectionId: null, projectPosition: null } : {}),
+      ...(isStep ? { projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null } : {}),
       ...(isInboxRoot ? { position: (Number.isFinite(task.position) ? task.position : 0) + 1 } : {}),
       updatedAt };
   });
@@ -251,7 +252,7 @@ function projectToTaskChanges(project, records, choice, updatedAt) {
     }
     task.savedSteps = steps.filter(step => step.status === "active" && !isTaskCompleted(step)).sort(compareProjectTasks)
       .map(step => ({ title: step.title, description: step.description, status: step.status,
-        listId: step.listId, sectionId: step.sectionId ?? null,
+        listId: step.listId, sectionId: step.sectionId ?? null, showOutsideProject: step.showOutsideProject === true,
         ...(sectionIds.has(step.projectSectionId) ? { projectSectionId: step.projectSectionId } : {}) }));
   }
   return { task, updates: updates.filter(task => !records.includes(task)), deletedIds };
@@ -308,7 +309,7 @@ function taskOrderScope(task) {
 }
 function detachProjectTask(task, records, updatedAt) {
   if (task.status !== "active" || !task.projectId) throw new Error("Лише активний крок проєкту можна від’єднати");
-  const detached = { ...task, listId: task.listId || INBOX_LIST_ID, sectionId: null, projectId: null, projectSectionId: null,
+  const detached = { ...task, listId: task.listId || INBOX_LIST_ID, sectionId: null, projectId: null, projectSectionId: null, showOutsideProject: false,
     projectPosition: null, position: 0, updatedAt };
   const shifted = records.filter(item => item.id !== task.id && taskOrderScope(item) === taskOrderScope(detached))
     .map(item => ({ ...item, position: (Number.isFinite(item.position) ? item.position : 0) + 1, updatedAt }));
@@ -749,12 +750,13 @@ function currentProjectStepGroupColor(task, plans) {
 function carryTodayProjectGroup(plan, records, completedTask, date, projectRecords = []) {
   if (!plan?.groups?.length || !completedTask.projectId) return null;
   const group = plan.groups.find(item => item.taskIds.includes(completedTask.id));
-  if (!group) return null;
+  if (!group || currentProjectTask(records, completedTask.projectId, projectRecords)?.id !== completedTask.id) return null;
   const updated = records.map(task => task.id === completedTask.id ? completedTask : task);
   const next = currentProjectTask(updated, completedTask.projectId, projectRecords);
   if (!next || !isTaskInDayPlan(next, date, date)) return null;
   const visible = visibleProjectTasks(updated, projectRecords).filter(task => isTaskInDayPlan(task, date, date));
   if (plan.groups.some(item => item.taskIds.includes(next.id))) return null;
+  if (isAdditionalVisibleProjectStep(next) && plan.items.some(item => item.type === "task" && item.id === next.id)) return null;
   return normalizeTodayGroups({ ...plan, groups: plan.groups.map(item => item.id === group.id
     ? { ...item, taskIds: item.taskIds.map(id => id === completedTask.id ? next.id : id) }
     : item) }, visible, date);
@@ -765,9 +767,13 @@ function compareProjectTasks(a, b) {
     || String(a.createdAt || "").localeCompare(String(b.createdAt || ""))
     || String(a.id).localeCompare(String(b.id));
 }
+function isAdditionalVisibleProjectStep(task) {
+  return Boolean(task.projectId) && task.showOutsideProject === true && task.status === "active" && !isTaskCompleted(task);
+}
 function visibleProjectTasks(records, projectRecords = []) {
-  const currentIds = new Set(records.filter(task => task.projectId).map(task => currentProjectTask(records, task.projectId, projectRecords)?.id).filter(Boolean));
-  return records.filter(task => !task.projectId || currentIds.has(task.id));
+  const projectIds = new Set(records.map(task => task.projectId).filter(Boolean));
+  const currentIds = new Set([...projectIds].map(id => currentProjectTask(records, id, projectRecords)?.id));
+  return records.filter(task => !task.projectId || currentIds.has(task.id) || isAdditionalVisibleProjectStep(task));
 }
 function visibleListTasks(records, listId, projectRecords = []) {
   return visibleProjectTasks(records, projectRecords).filter(task => (task.listId || INBOX_LIST_ID) === listId);

@@ -190,7 +190,7 @@ const appDb = {
       if ((completed && selection.completed) || (!completed && selection.active)) cursor.delete();
       else if (selection.lists || selection.projects) cursor.update({ ...task,
         ...(selection.lists ? { listId: INBOX_LIST_ID, sectionId: null } : {}),
-        ...(selection.projects ? { projectId: null, projectSectionId: null, projectPosition: null } : {}),
+        ...(selection.projects ? { projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null } : {}),
         updatedAt: now });
       cursor.continue();
     };
@@ -268,6 +268,42 @@ const taskDb = {
   delete: id => appDb.delete("tasks", id),
   putMany: tasks => transact("tasks", "readwrite", (_tx, stores) => {
     for (const task of tasks) stores.tasks.put(task);
+  }),
+  setProjectStepVisibility: (projectId, ids, show) => transact(["tasks", "projects", "settings"], "readwrite", (_tx, stores) => {
+    const project = stores.projects.get(projectId);
+    project.onsuccess = () => {
+      if (project.result?.status !== "active") return;
+      const records = stores.tasks.getAll();
+      records.onsuccess = () => {
+        const selected = new Set(ids);
+        const changed = records.result.filter(task => task.projectId === projectId && selected.has(task.id)
+          && task.status === "active" && !isTaskCompleted(task) && (task.showOutsideProject === true) !== show);
+        if (!changed.length) return;
+        const updatedAt = nowIso();
+        for (const task of changed) stores.tasks.put({ ...task, showOutsideProject: show, updatedAt });
+        if (show) return;
+        const currentId = currentProjectTask(records.result, projectId, [project.result])?.id;
+        const hiddenIds = new Set(changed.filter(task => task.id !== currentId).map(task => task.id));
+        if (!hiddenIds.size) return;
+        const cursor = stores.settings.openCursor();
+        cursor.onsuccess = () => {
+          const entry = cursor.result;
+          if (!entry) return;
+          const plan = entry.value;
+          if (plan.id === dayPlanId(plan.date) && isValidDayPlanShape(plan) && plan.date >= localDateValue()) {
+            const groups = plan.groups.map(group => ({ ...group, taskIds: group.taskIds.filter(id => !hiddenIds.has(id)) }))
+              .filter(group => group.taskIds.length);
+            const groupIds = new Set(groups.map(group => group.id));
+            const items = plan.items.filter(item => item.type === "group" ? groupIds.has(item.id) : !hiddenIds.has(item.id));
+            if (items.length !== plan.items.length || groups.some((group, index) => group.taskIds.length !== plan.groups[index].taskIds.length)) {
+              if (items.length) entry.update({ ...plan, groups, items, updatedAt });
+              else entry.delete();
+            }
+          }
+          entry.continue();
+        };
+      };
+    };
   }),
   insertBlock: (prepare, date = null) => transact(date ? ["tasks", "settings"] : "tasks", "readwrite", (tx, stores) => {
     const tasks = stores.tasks.getAll();
@@ -486,7 +522,7 @@ const projectDb = {
       if (ids.has(task.projectId) && task.status === "active") {
         cursor.update(completeTasks
           ? { ...task, status: "completed", completedAt: updatedAt, updatedAt }
-          : { ...task, projectId: null, projectSectionId: null, projectPosition: null, updatedAt });
+          : { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt });
       }
       cursor.continue();
     };
@@ -498,7 +534,7 @@ const projectDb = {
       const cursor = request.result;
       if (!cursor) return;
       if (ids.has(cursor.value.projectId)) {
-        if (detachTasks) cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, projectPosition: null, updatedAt });
+        if (detachTasks) cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt });
         else cursor.delete();
       }
       cursor.continue();
@@ -513,7 +549,7 @@ const projectDb = {
         stores.projects.delete(projectId);
         return;
       }
-      cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, projectPosition: null, updatedAt });
+      cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt });
       cursor.continue();
     };
   })

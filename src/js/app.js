@@ -2242,18 +2242,34 @@ async function completeTask(task, changes = {}, toggle, { fromSearch = false } =
   const completedAt = new Date().toISOString();
   const completedTask = { ...task, ...changes, status: "completed", completedAt, updatedAt: completedAt };
   const groupDate = fromSearch || activeListId === TODAY_LIST_ID ? localDateValue() : null;
-  const previousGroupLayout = fromSearch ? await searchDayLayout(groupDate)
-    : groupDate && todayLayout?.date === groupDate ? todayLayout : null;
+  const storedGroupLayout = groupDate ? await settingsDb.todayLayout(groupDate) : null;
+  const previousGroupLayout = storedGroupLayout && isValidDayPlanShape(storedGroupLayout) ? storedGroupLayout : null;
   const groupSuccessor = previousGroupLayout
     ? carryTodayProjectGroup(previousGroupLayout, tasks, completedTask, groupDate, projects) : null;
-  await diagnostics.bind(diagnosticOp, taskDb.put)(completedTask);
-  if (groupSuccessor) await diagnostics.bind(diagnosticOp, settingsDb.saveTodayLayout)(groupSuccessor, groupDate);
+  try {
+    if (groupSuccessor) {
+      await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(previousGroupLayout, groupSuccessor, groupDate, [completedTask]);
+    } else await diagnostics.bind(diagnosticOp, taskDb.put)(completedTask);
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
+    if (toggle) toggle.disabled = false;
+    await refresh();
+    toast("Не вдалося виконати завдання. Спробуйте ще раз.");
+    return;
+  }
   await refresh({ animateTaskReflow: Boolean(toggle?.closest(".swipe-row")), diagnosticOp, diagnosticTask: task.id });
   toast("Виконано", {
     duration: 3000,
     action: async () => {
-      await diagnostics.bind(diagnosticOp, taskDb.put)({ ...completedTask, status: "active", completedAt: null, updatedAt: new Date().toISOString() });
-      if (groupSuccessor && groupDate === localDateValue()) await diagnostics.bind(diagnosticOp, settingsDb.saveTodayLayout)(previousGroupLayout, groupDate);
+      const restored = { ...completedTask, status: "active", completedAt: null, updatedAt: new Date().toISOString() };
+      if (groupSuccessor && groupDate === localDateValue()) {
+        try {
+          await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(groupSuccessor, previousGroupLayout, groupDate, [restored]);
+        } catch (error) {
+          diagnostics.error(diagnosticOp, error);
+          await diagnostics.bind(diagnosticOp, taskDb.put)(restored);
+        }
+      } else await diagnostics.bind(diagnosticOp, taskDb.put)(restored);
       await refresh();
       toast("Виконання скасовано");
     }

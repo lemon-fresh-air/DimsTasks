@@ -61,6 +61,7 @@ const projectEls = {
   createFromSteps: document.querySelector("#project-create-from-steps"),
   addToExisting: document.querySelector("#project-add-to-existing"),
   detachSelected: document.querySelector("#project-detach-selected"),
+  showOutside: document.querySelector("#project-show-outside"),
   selectionMore: document.querySelector(".project-selection-more"),
   selectionMoreTrigger: document.querySelector("#project-selection-more-trigger"),
   selectionMoreMenu: document.querySelector("#project-selection-more-menu"),
@@ -441,11 +442,12 @@ function renderProjectTask(task, target = projectEls.taskList) {
   row.classList.toggle("completed", completed);
   row.setAttribute("aria-selected", String(selected));
   row.querySelector(".task-text").textContent = task.title;
-  if (currentProjectTask(tasks, task.projectId, projects)?.id === task.id) {
-    row.classList.add("current-project-step");
+  const isCurrent = currentProjectTask(tasks, task.projectId, projects)?.id === task.id;
+  if (isCurrent || isAdditionalVisibleProjectStep(task)) {
+    row.classList.add(isCurrent ? "current-project-step" : "additional-project-step");
     const marker = document.createElement("span");
     marker.className = "sr-only";
-    marker.textContent = "Поточний крок";
+    marker.textContent = isCurrent ? "Поточний крок" : "Показується поза проєктом";
     row.querySelector(".task-open").prepend(marker);
   }
   const description = row.querySelector(".task-description-preview");
@@ -615,6 +617,11 @@ function renderOpenProject() {
   for (const action of projectEls.selectionMoreMenu.querySelectorAll('[role="menuitem"]')) {
     action.hidden = project.status !== "active";
   }
+  const selectedActiveSteps = activeSteps.filter(task => selectedHere.has(task.id) && task.status === "active");
+  const markedCount = selectedActiveSteps.filter(isAdditionalVisibleProjectStep).length;
+  projectEls.showOutside.hidden = project.status !== "active" || selectedActiveSteps.length === 0;
+  projectEls.showOutside.setAttribute("aria-checked", markedCount === 0 ? "false"
+    : markedCount === selectedActiveSteps.length ? "true" : "mixed");
   if (!selectedHere.size) closeProjectSelectionMore();
   projectEls.listOptions.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption));
   const currentListId = selectedTasksListId(tasks, selectedHere);
@@ -1175,7 +1182,7 @@ async function deleteProject() {
   const now = new Date().toISOString();
   await diagnostics.bind(diagnosticOp, projectDb.deleteManyWithTasks)([project.id], now, detachTasks);
   tasks = detachTasks
-    ? tasks.map(task => task.projectId === project.id ? { ...task, projectId: null, projectSectionId: null, projectPosition: null, updatedAt: now } : task)
+    ? tasks.map(task => task.projectId === project.id ? { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt: now } : task)
     : tasks.filter(task => task.projectId !== project.id);
   projects = projects.filter(item => item.id !== project.id);
   closeProject();
@@ -1283,6 +1290,24 @@ function closeProjectSelectionMore({ focus = false } = {}) {
   if (focus) projectEls.selectionMoreTrigger.focus();
 }
 
+async function toggleSelectedProjectStepVisibility() {
+  const action = projectEls.showOutside;
+  if (action.hidden || action.disabled) return;
+  const diagnosticOp = diagnostics.start("project.step_visibility");
+  const show = action.getAttribute("aria-checked") !== "true";
+  action.disabled = true;
+  closeProjectSelectionMore({ focus: true });
+  try {
+    await diagnostics.bind(diagnosticOp, taskDb.setProjectStepVisibility)(activeProjectId, [...selectedTaskIds], show);
+    await refresh();
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
+    toast("Не вдалося змінити видимість кроків");
+  } finally {
+    action.disabled = false;
+  }
+}
+
 async function detachSelectedProjectSteps() {
   const diagnosticOp = diagnostics.start("project.detach_steps");
   const projectId = activeProjectId;
@@ -1290,7 +1315,7 @@ async function detachSelectedProjectSteps() {
   if (!selected.length) return;
   closeProjectSelectionMore();
   const updatedAt = new Date().toISOString();
-  const changed = selected.map(task => ({ ...task, projectId: null, projectSectionId: null, projectPosition: null, updatedAt }));
+  const changed = selected.map(task => ({ ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt }));
   try {
     await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
     const replacements = new Map(changed.map(task => [task.id, task]));
@@ -1461,7 +1486,7 @@ async function completeProjects(selected) {
     if (!ids.has(task.projectId) || task.status !== "active") return task;
     return completeTasks
       ? { ...task, status: "completed", completedAt: now, updatedAt: now }
-      : { ...task, projectId: null, projectSectionId: null, projectPosition: null, updatedAt: now };
+      : { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt: now };
   });
   selectedProjectIds = new Set();
   renderProjects();
@@ -1499,7 +1524,7 @@ async function deleteSelectedProjects() {
   const now = new Date().toISOString();
   await diagnostics.bind(diagnosticOp, projectDb.deleteManyWithTasks)(ids, now, detachTasks);
   tasks = detachTasks
-    ? tasks.map(task => ids.has(task.projectId) ? { ...task, projectId: null, projectSectionId: null, projectPosition: null, updatedAt: now } : task)
+    ? tasks.map(task => ids.has(task.projectId) ? { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt: now } : task)
     : tasks.filter(task => !ids.has(task.projectId));
   projects = projects.filter(project => !ids.has(project.id));
   selectedProjectIds = new Set();
@@ -1901,6 +1926,7 @@ document.querySelector("#project-copy-selected").addEventListener("click", () =>
   closeProjectSelectionMore({ focus: true });
   copyTasksAsText(selectedTasksInDisplayOrder(projectEls.taskList));
 });
+projectEls.showOutside.addEventListener("click", toggleSelectedProjectStepVisibility);
 projectEls.detachSelected.addEventListener("click", detachSelectedProjectSteps);
 document.addEventListener("click", event => { if (!event.target.closest(".project-selection-more")) closeProjectSelectionMore(); });
 projectEls.selectionMore.addEventListener("keydown", event => {

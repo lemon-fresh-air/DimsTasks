@@ -9,6 +9,21 @@ const context = vm.createContext({ crypto: { randomUUID: () => "generated-id" },
 vm.runInContext(`${source}\nthis.model = { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder };`, context);
 const { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder } = context.model;
 
+test("project visibility survives moving and saving steps and clears on detachment", () => {
+  const project = createProject({ id: "original", title: "Проєкт" });
+  const first = createTask({ id: "first", title: "Перший", projectId: project.id, projectPosition: 0 });
+  const extra = createTask({ id: "extra", title: "Додатковий", projectId: project.id, projectPosition: 1, showOutsideProject: true });
+  const steps = [first, extra];
+  const saved = projectToTaskChanges(project, steps, "save").task;
+  assert.equal(restoredProjectSteps(saved.savedSteps, "restored", [], [], [])[1].showOutsideProject, true);
+  assert.equal(projectToTaskChanges(project, steps, "keep").updates[1].showOutsideProject, false);
+  assert.equal(detachProjectTask(extra, steps)[0].showOutsideProject, false);
+  assert.equal(currentProjectTask([detachProjectTask(first, steps)[0], extra], project.id).id, "extra");
+  const reordered = reorderProjectSteps(steps, project.id, extra.id, first.id);
+  assert.equal(currentProjectTask(reordered, project.id).id, "extra");
+  assert.equal(reordered.find(task => task.id === extra.id).showOutsideProject, true);
+});
+
 const { moveProjectOverviewBlock } = vm.runInContext("({ moveProjectOverviewBlock })", context);
 
 test("overview drag moves a visible block in screen order and preserves collapsed sections", () => {

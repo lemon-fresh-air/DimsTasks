@@ -13,6 +13,22 @@ const tasks = ["a", "b", "c", "d", "e"].map((id, i) => ({ id, todayPosition: i, 
 const plain = value => JSON.parse(JSON.stringify(value));
 const ids = layout => Array.from(layout.items, item => `${item.type}:${item.id}`);
 
+test("additional project steps do not pass groups forward and retain their own placement", () => {
+  const first = { id: "first", projectId: "project", projectPosition: 0, status: "active", dueDate: date };
+  const next = { ...first, id: "next", projectPosition: 1, showOutsideProject: true };
+  const steps = [first, next];
+  const nextDone = { ...next, status: "completed" };
+  const firstDone = { ...first, status: "completed" };
+  const nextGroup = m.createTodayGroup(null, steps, date, "#2D9E6B", ["next"], "green");
+  assert.equal(m.carryTodayProjectGroup(nextGroup, steps, nextDone, date), null);
+  const firstGroup = m.createTodayGroup(null, steps, date, "#2D9E6B", ["first"], "green");
+  assert.equal(m.carryTodayProjectGroup(firstGroup, steps, firstDone, date), null);
+  const separateGroups = m.createTodayGroup(firstGroup, steps, date, "#3A7BD5", ["next"], "blue");
+  assert.equal(m.carryTodayProjectGroup(separateGroups, steps, firstDone, date), null);
+  const undatedNext = { ...next, dueDate: null };
+  assert.equal(m.carryTodayProjectGroup(firstGroup, [first, undatedNext], firstDone, date), null);
+});
+
 test("drag moves a mixed selection in screen order and keeps the target collapsed", () => {
   const plan = { date, groups: [
     { id: "blue", color: "#3A7BD5", title: null, collapsed: false, taskIds: ["b", "c"] },

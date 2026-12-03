@@ -41,6 +41,21 @@ test("project current step and day group use one visible task", () => {
   assert.deepEqual(Array.from(visible, task => task.id), ["first"]);
   const plan = { date: today, groups: [{ id: "group", color: "#3A7BD5", title: null, collapsed: false, taskIds: ["first"] }], items: [{ type: "group", id: "group" }] };
   assert.deepEqual(Array.from(normalizeDayPlan(plan, visible, today).groups[0].taskIds), ["first"]);
-  const carried = carryTodayProjectGroup(plan, [{ ...first, status: "completed" }, next], { ...first, status: "completed" }, today);
+  const carried = carryTodayProjectGroup(plan, [first, next], { ...first, status: "completed" }, today);
   assert.deepEqual(Array.from(carried.groups[0].taskIds), ["next"]);
+});
+
+test("additional project steps stay visible independently of the date and preserve the sequential first step", () => {
+  const first = createTask({ id: "first", projectId: "project", projectPosition: 0 });
+  const middle = createTask({ id: "middle", projectId: "project", projectPosition: 1 });
+  const extra = createTask({ id: "extra", projectId: "project", projectPosition: 2, showOutsideProject: true });
+  const visibleIds = records => Array.from(visibleProjectTasks(records), task => task.id);
+  assert.deepEqual(visibleIds([first, middle, extra]), ["first", "extra"]);
+  assert.equal(isTaskInDayPlan(extra, today, today), false);
+  assert.equal(isTaskInDayPlan(extra, tomorrow, tomorrow), false);
+  const completed = { ...extra, status: "completed" };
+  assert.deepEqual(visibleIds([first, middle, completed]), ["first"]);
+  assert.deepEqual(visibleIds([first, middle, { ...completed, status: "active" }]), ["first", "extra"]);
+  assert.deepEqual(visibleIds([{ ...first, status: "completed" }, { ...middle, status: "completed" }, extra]), ["extra"]);
+  assert.deepEqual(visibleIds([first, middle, { ...extra, showOutsideProject: false }]), ["first"]);
 });
