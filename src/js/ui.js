@@ -473,11 +473,8 @@ function createListDropdownSearch() {
     const container = row.parentElement;
     if (container === els.selectedListOptions) closeSelectedListDropdown();
     else if (container === els.taskListOptions) closeTaskListDropdown();
-    else {
-      resetListDropdownKeyboard(container);
-      container.hidden = true;
-      projectEls.listSelected.setAttribute("aria-expanded", "false");
-    }
+    else if (container === upcomingListOptions) closeUpcomingListDropdown({ restoreFocus: true });
+    else closeProjectListDropdown({ returnFocus: true });
   });
   const empty = document.createElement("span");
   empty.className = "list-dropdown-empty";
@@ -487,13 +484,104 @@ function createListDropdownSearch() {
   return [row, empty];
 }
 
+function menuIcon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  svg.setAttribute("class", "selection-glyph");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  use.setAttribute("href", `#selection-icon-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+const menuAnchors = new WeakMap();
+
+function positionMenu(menu, anchor, bounds = null) {
+  menuAnchors.set(menu, { anchor, bounds });
+  menu.classList.add("menu-measuring");
+  menu.dataset.menuPositioned = "";
+  menu.style.removeProperty("--menu-x");
+  menu.style.removeProperty("--menu-y");
+  menu.style.removeProperty("--menu-available-height");
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft || 0;
+  const top = viewport?.offsetTop || 0;
+  const right = left + (viewport?.width || document.documentElement.clientWidth);
+  const bottom = top + (viewport?.height || window.innerHeight);
+  const area = bounds?.getBoundingClientRect();
+  const minX = Math.max(left, area?.left ?? left) + 12;
+  const maxX = Math.min(right, area?.right ?? right) - 12;
+  const minY = Math.max(top, area?.top ?? top) + 8;
+  const maxY = Math.min(bottom, area?.bottom ?? bottom) - 8;
+  const trigger = anchor.getBoundingClientRect();
+  const rect = menu.getBoundingClientRect();
+  const belowStart = Math.max(minY, trigger.bottom + 6);
+  const aboveEnd = Math.min(maxY, trigger.top - 6);
+  const below = Math.max(0, maxY - belowStart);
+  const above = Math.max(0, aboveEnd - minY);
+  const editorPicker = menu === els.taskListOptions || menu === els.taskSectionOptions;
+  const opensAbove = editorPicker && above >= Math.min(rect.height, 104)
+    || rect.height > below && above > below;
+  const available = opensAbove ? above : below;
+  const height = Math.min(rect.height, available);
+  const x = Math.max(minX, Math.min(rect.left, maxX - rect.width));
+  const y = opensAbove ? aboveEnd - height : belowStart;
+  menu.style.setProperty("--menu-x", `${x - rect.left}px`);
+  menu.style.setProperty("--menu-y", `${y - rect.top}px`);
+  menu.style.setProperty("--menu-available-height", `${available}px`);
+  menu.classList.remove("menu-measuring");
+}
+
+function openPositionedMenu(menu, anchor) {
+  menu.classList.add("menu-measuring");
+  menu.hidden = false;
+  menu.scrollTop = 0;
+  positionMenu(menu, anchor);
+}
+
+function menuButtons(menu) {
+  return [...menu.querySelectorAll("button:not(:disabled)")].filter(button => !button.closest("[hidden]"));
+}
+
+function focusMenuItem(menu) {
+  const buttons = menuButtons(menu);
+  const selected = buttons.find(button => button.matches('.is-selected, [aria-selected="true"]'));
+  (selected || buttons[0])?.focus({ preventScroll: true });
+  if (selected) {
+    const menuBounds = menu.getBoundingClientRect();
+    const itemBounds = selected.getBoundingClientRect();
+    if (itemBounds.bottom > menuBounds.bottom) menu.scrollTop += itemBounds.bottom - menuBounds.bottom + 6;
+  }
+}
+
+function navigateMenuItems(event, menu) {
+  if (event.defaultPrevented || event.target.matches("input, textarea") ||
+    !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const buttons = menuButtons(menu);
+  if (!buttons.length) return;
+  const current = buttons.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : event.key === "ArrowDown" ? (current + 1) % buttons.length
+    : (current <= 0 ? buttons.length : current) - 1;
+  event.preventDefault();
+  buttons[next].focus();
+}
+
+const keyboardMenus = ".list-dropdown-options, .task-actions-menu, .project-selection-more-menu, .upcoming-selection, .global-search-action-menu, #global-search-destination, .fab-create-menu, .project-copy-menu > div";
+document.addEventListener("keydown", event => {
+  const menu = event.target.closest(keyboardMenus);
+  if (menu) navigateMenuItems(event, menu);
+});
+
 function positionListDropdownForKeyboard(container) {
-  if (matchMedia("(min-width: 760px)").matches || container.hidden) return;
+  if (container === els.taskListOptions || matchMedia("(min-width: 760px)").matches) return;
   const viewport = window.visualViewport;
   const top = (viewport?.offsetTop || 0) + 8;
   const height = (viewport?.height || window.innerHeight) - 16;
   container.style.setProperty("--list-search-top", `${top}px`);
-  container.style.setProperty("--list-search-height", `${Math.max(120, height)}px`);
+  container.style.setProperty("--list-search-height", `${Math.max(0, height)}px`);
   container.classList.add("list-dropdown-keyboard");
 }
 
@@ -502,8 +590,37 @@ function resetListDropdownKeyboard(container) {
   container.querySelector(".list-dropdown-search")?.blur();
 }
 
-window.visualViewport?.addEventListener("resize", () => document.querySelectorAll(".list-dropdown-keyboard").forEach(positionListDropdownForKeyboard));
-window.visualViewport?.addEventListener("scroll", () => document.querySelectorAll(".list-dropdown-keyboard").forEach(positionListDropdownForKeyboard));
+function updateOpenMenuPositions() {
+  const mobile = matchMedia("(max-width: 759px)").matches;
+  for (const menu of document.querySelectorAll(".list-dropdown-keyboard")) {
+    if (menu.offsetWidth && mobile) positionListDropdownForKeyboard(menu);
+    else if (!mobile) {
+      resetListDropdownKeyboard(menu);
+      const placement = menuAnchors.get(menu);
+      if (placement && menu.offsetWidth && placement.anchor.offsetWidth) positionMenu(menu, placement.anchor);
+    }
+  }
+  for (const menu of document.querySelectorAll("[data-menu-positioned]:not([hidden], .list-dropdown-keyboard)")) {
+    const placement = menuAnchors.get(menu);
+    if (menu.offsetWidth && placement?.anchor.offsetWidth) positionMenu(menu, placement.anchor, placement.bounds);
+  }
+}
+window.addEventListener("resize", updateOpenMenuPositions);
+window.visualViewport?.addEventListener("resize", updateOpenMenuPositions);
+window.visualViewport?.addEventListener("scroll", updateOpenMenuPositions);
+
+function openListPicker(menu, anchor, { searchOnDesktop = false } = {}) {
+  const mobile = matchMedia("(max-width: 759px)").matches;
+  if (mobile && menu !== els.taskListOptions) {
+    delete menu.dataset.menuPositioned;
+    menuAnchors.set(menu, { anchor });
+    positionListDropdownForKeyboard(menu);
+    menu.hidden = false;
+    menu.scrollTop = 0;
+  } else openPositionedMenu(menu, anchor);
+  if (mobile || searchOnDesktop) menu.querySelector(".list-dropdown-search")?.focus({ preventScroll: true });
+  else focusMenuItem(menu);
+}
 
 function createListDropdownCreator(context) {
   const wrapper = document.createElement("span");
@@ -579,8 +696,10 @@ function selectedTasksListId(tasks, selectedIds) {
     ? selected[0].listId : null;
 }
 
-function renderSelectedListOptions(lists, currentListId, container = els.selectedListOptions) {
-  container.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption), createListDropdownCreator("selection"));
+function renderSelectedListOptions(lists, currentListId, container = els.selectedListOptions, allowCreate = true) {
+  container.setAttribute("aria-label", "Призначити список");
+  container.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption),
+    ...(allowCreate ? [createListDropdownCreator("selection")] : []));
   for (const option of container.querySelectorAll("[data-list-id]")) {
     const selected = option.dataset.listId === currentListId;
     option.classList.toggle("is-selected", selected);
@@ -596,12 +715,9 @@ function closeSelectedListDropdown({ returnFocus = false } = {}) {
 }
 
 function openSelectedListDropdown() {
-  els.selectedListOptions.hidden = false;
+  renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds));
   els.listSelected.setAttribute("aria-expanded", "true");
-  if (matchMedia("(max-width: 759px)").matches) {
-    positionListDropdownForKeyboard(els.selectedListOptions);
-    requestAnimationFrame(() => els.selectedListOptions.querySelector(".list-dropdown-search")?.focus({ preventScroll: true }));
-  } else requestAnimationFrame(() => els.selectedListOptions.querySelector(".is-selected")?.focus({ preventScroll: true }));
+  openListPicker(els.selectedListOptions, els.listSelected);
 }
 
 function setTaskEditorListUI(listId) {
@@ -621,37 +737,70 @@ function setTaskEditorListUI(listId) {
   setTaskEditorSectionUI(listId, null);
 }
 
-function setTaskEditorSectionUI(listId, sectionId) {
-  const available = sections.filter(section => section.listId === listId)
+function listSections(listId) {
+  return sections.filter(section => section.listId === listId)
     .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
+function renderListSectionOptions(available, selectedId = null) {
+  return [["", "Без секції"], ...available.map(section => [section.id, section.title])].map(([id, title]) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "list-dropdown-option";
+    option.dataset.sectionId = id;
+    option.setAttribute("role", "option");
+    option.classList.toggle("is-selected", id === selectedId);
+    option.setAttribute("aria-selected", String(id === selectedId));
+    const icon = menuIcon("group");
+    const label = document.createElement("span");
+    label.textContent = title;
+    option.append(icon, label);
+    return option;
+  });
+}
+
+function showMoveSectionOptions(container, listId, close) {
+  const available = listSections(listId);
+  if (!available.length) return false;
+  const options = renderListSectionOptions(available);
+  for (const option of options) option.dataset.moveListId = listId;
+  const back = document.createElement("button");
+  back.type = "button";
+  back.className = "list-dropdown-option";
+  const icon = document.createElement("span");
+  icon.className = "list-dropdown-back-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "×";
+  const label = document.createElement("span");
+  label.textContent = "Скасувати";
+  back.append(icon, label);
+  back.addEventListener("click", close);
+  container.setAttribute("aria-label", "Виберіть секцію");
+  container.replaceChildren(...options, back);
+  container.scrollTop = 0;
+  const placement = menuAnchors.get(container);
+  if (placement && !container.classList.contains("list-dropdown-keyboard")) {
+    positionMenu(container, placement.anchor, placement.bounds);
+  }
+  options[0].focus({ preventScroll: true });
+  return true;
+}
+
+function setTaskEditorSectionUI(listId, sectionId) {
+  const available = listSections(listId);
   els.taskSectionRow.hidden = available.length === 0;
   els.taskSectionOptions.hidden = true;
   els.taskSectionTrigger.setAttribute("aria-expanded", "false");
   const chosen = available.find(section => section.id === sectionId);
   els.taskSectionSelect.value = chosen?.id || "";
   els.taskSectionValue.textContent = chosen?.title || "Без секції";
-  els.taskSectionOptions.replaceChildren(...[["", "Без секції"], ...available.map(section => [section.id, section.title])].map(([id, title]) => {
-    const option = document.createElement("button");
-    option.type = "button";
-    option.className = "list-dropdown-option";
-    option.dataset.sectionId = id;
-    option.setAttribute("role", "option");
-    option.classList.toggle("is-selected", id === els.taskSectionSelect.value);
-    option.setAttribute("aria-selected", String(id === els.taskSectionSelect.value));
-    const icon = document.createElement("span");
-    icon.className = "list-menu-icon";
-    icon.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span");
-    label.textContent = title;
-    option.append(icon, label);
-    return option;
-  }));
+  els.taskSectionOptions.replaceChildren(...renderListSectionOptions(available, els.taskSectionSelect.value));
 }
 
 function openTaskSectionDropdown() {
-  els.taskSectionOptions.hidden = false;
+  openPositionedMenu(els.taskSectionOptions, els.taskSectionRow);
   els.taskSectionTrigger.setAttribute("aria-expanded", "true");
-  requestAnimationFrame(() => els.taskSectionOptions.querySelector(".is-selected")?.focus({ preventScroll: true }));
+  focusMenuItem(els.taskSectionOptions);
 }
 
 function closeTaskSectionDropdown({ returnFocus = false } = {}) {
@@ -669,12 +818,8 @@ function closeTaskListDropdown({ returnFocus = false } = {}) {
 
 function openTaskListDropdown() {
   closeTaskSectionDropdown();
-  els.taskListOptions.hidden = false;
   els.taskListTrigger.setAttribute("aria-expanded", "true");
-  if (matchMedia("(max-width: 759px)").matches) {
-    positionListDropdownForKeyboard(els.taskListOptions);
-    requestAnimationFrame(() => els.taskListOptions.querySelector(".list-dropdown-search")?.focus({ preventScroll: true }));
-  } else requestAnimationFrame(() => els.taskListOptions.querySelector(".is-selected")?.focus({ preventScroll: true }));
+  openListPicker(els.taskListOptions, els.taskListTrigger.closest(".list-attribute"));
 }
 
 function showNewListForm() {

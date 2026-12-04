@@ -89,6 +89,8 @@ const projectEls = {
   dateLabel: document.querySelector("#project-date-label"),
   showCountdown: document.querySelector("#project-show-countdown"),
   defaultList: document.querySelector("#project-default-list"),
+  defaultSectionRow: document.querySelector("#project-default-section-row"),
+  defaultSection: document.querySelector("#project-default-section"),
   countdown: document.querySelector("#project-countdown"),
   saveStatus: document.querySelector("#project-save-status"),
   progress: document.querySelector("#project-progress"),
@@ -225,7 +227,8 @@ function renderOverviewProjectSections(active) {
 }
 
 function setOverviewSelectionMenu(open) {
-  overviewSelectionMenu.hidden = !open;
+  if (open) openPositionedMenu(overviewSelectionMenu, overviewSelectionMore);
+  else overviewSelectionMenu.hidden = true;
   overviewSelectionMore.setAttribute("aria-expanded", String(open));
 }
 
@@ -562,10 +565,11 @@ function renderOpenProject() {
   projectEls.dateLabel.textContent = readableDueDate(project.dueDate, project.dueTime);
   applyDateTone(projectEls.datePickerOpen, project.dueDate, project.dueTime);
   projectEls.showCountdown.checked = project.showCountdown === true;
-  if (document.activeElement !== projectEls.defaultList) {
+  if (projectEls.editor.hidden) {
     projectEls.defaultList.replaceChildren(new Option("Останній вибраний", ""),
       ...lists.map(list => new Option(displayListTitle(list), list.id)));
     projectEls.defaultList.value = lists.some(list => list.id === project.defaultListId) ? project.defaultListId : "";
+    renderProjectDefaultSection(project.defaultListSectionId);
   }
   renderProjectCountdown();
   projectEls.progress.textContent = `${steps.length} завд. · ${completedCount} виконано`;
@@ -578,10 +582,10 @@ function renderOpenProject() {
   projectEls.hideRoot.checked = project.unsectionedHidden === true;
   projectEls.rootVisibility.setAttribute("aria-pressed", String(project.unsectionedHidden === true));
   projectEls.rootVisibility.setAttribute("aria-label", `${project.unsectionedHidden ? "Показати" : "Приховати"} звичайні кроки`);
-  projectEls.complete.textContent = project.status === "completed" ? "Повернути в активні" : "Завершити проєкт";
+  projectEls.complete.lastElementChild.textContent = project.status === "completed" ? "Повернути в активні" : "Завершити проєкт";
   projectEls.deleteCompletedTasks.hidden = completedCount === 0;
   projectEls.convertTask.hidden = project.status === "completed";
-  projectEls.mainComplete.textContent = projectEls.complete.textContent;
+  projectEls.mainComplete.textContent = projectEls.complete.lastElementChild.textContent;
   projectEls.mainCreateSection.hidden = project.status !== "active";
   projectEls.taskList.replaceChildren();
   const projectSections = project.projectSections || [];
@@ -622,13 +626,9 @@ function renderOpenProject() {
   projectEls.showOutside.hidden = project.status !== "active" || selectedActiveSteps.length === 0;
   projectEls.showOutside.setAttribute("aria-checked", markedCount === 0 ? "false"
     : markedCount === selectedActiveSteps.length ? "true" : "mixed");
-  if (!selectedHere.size) closeProjectSelectionMore();
-  projectEls.listOptions.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption));
-  const currentListId = selectedTasksListId(tasks, selectedHere);
-  for (const option of projectEls.listOptions.querySelectorAll("[data-list-id]")) {
-    const selected = option.dataset.listId === currentListId;
-    option.classList.toggle("is-selected", selected);
-    option.setAttribute("aria-selected", String(selected));
+  if (!selectedHere.size) {
+    closeProjectSelectionMore();
+    closeProjectListDropdown();
   }
   projectEls.sectionsOpen.hidden = project.status !== "active";
   syncProjectSectionSelection();
@@ -846,7 +846,7 @@ function selectProjectSection(id, only = false) {
   selectedTaskIds.clear();
   projectEls.taskList.querySelectorAll(".swipe-row.selected").forEach(row => row.classList.remove("selected"));
   projectEls.taskList.classList.remove("selection-mode");
-  projectEls.listOptions.hidden = true;
+  closeProjectListDropdown();
   syncProjectSectionSelection();
 }
 async function changeProjectSections(transform) {
@@ -1020,6 +1020,15 @@ async function assignSelectedProjectTasks(sectionId = null) {
   closeProjectSections();
   renderCurrentTasks();
 }
+function renderProjectDefaultSection(sectionId = null) {
+  const listId = projectEls.defaultList.value;
+  const available = listId ? listSections(listId) : [];
+  projectEls.defaultSectionRow.hidden = !available.length;
+  projectEls.defaultSection.replaceChildren(new Option("Без секції", ""),
+    ...available.map(section => new Option(section.title, section.id)));
+  projectEls.defaultSection.value = available.some(section => section.id === sectionId) ? sectionId : "";
+}
+
 function openProjectEditor() {
   selectedProjectSectionIds.clear();
   renderOpenProject();
@@ -1066,6 +1075,7 @@ function toggleCompletedProjectTasks() {
 }
 
 async function closeProject({ animated = false } = {}) {
+  closeProjectListDropdown();
   clearSearchDestination();
   clearProjectSectionSelection();
   if (projectEls.sectionsDialog.open) closeProjectSections();
@@ -1097,7 +1107,13 @@ async function saveProjectFields({ closeAfter = false } = {}) {
     projectEls.title.focus();
     return false;
   }
-  const updated = createProject({ ...project, title, description: projectEls.description.value.trim(), dueDate: projectEls.dueDate.value || null, dueTime: projectEls.dueDate.value && projectEls.dueTime.value ? projectEls.dueTime.value : null, showCountdown: projectEls.showCountdown.checked, defaultListId: projectEls.defaultList.value || null, updatedAt: new Date().toISOString() });
+  const defaultListId = projectEls.defaultList.value || null;
+  const defaultListSectionId = projectDefaultListSectionId({
+    defaultListId, defaultListSectionId: projectEls.defaultSection.value
+  }, sections);
+  const updated = createProject({ ...project, title, description: projectEls.description.value.trim(),
+    dueDate: projectEls.dueDate.value || null, dueTime: projectEls.dueDate.value && projectEls.dueTime.value ? projectEls.dueTime.value : null,
+    showCountdown: projectEls.showCountdown.checked, defaultListId, defaultListSectionId, updatedAt: new Date().toISOString() });
   projectEls.saveStatus.textContent = "Збереження…";
   try {
     await diagnostics.bind(diagnosticOp, projectDb.put)(updated);
@@ -1132,12 +1148,11 @@ async function addProject(title) {
   openProject(project.id);
 }
 
-async function addProjectSteps(titles, { sectionId = null, description = "" } = {}) {
+async function addProjectSteps(titles, { sectionId: projectSectionId = null, description = "" } = {}) {
   const diagnosticOp = diagnostics.start("project.add_step");
   const project = projects.find(item => item.id === activeProjectId);
   if (!project) throw new Error("Проєкт не знайдено");
-  const preferredListId = project.defaultListId || project.lastListId;
-  const listId = lists.some(list => list.id === preferredListId) ? preferredListId : INBOX_LIST_ID;
+  const placement = projectStepListPlacement(project, lists, sections);
   const addFirst = project.addNewTasksFirst === true;
   await diagnostics.bind(diagnosticOp, taskDb.insertBlock)(records => {
     const inProject = task => task.projectId === project.id;
@@ -1145,16 +1160,16 @@ async function addProjectSteps(titles, { sectionId = null, description = "" } = 
     let projectPosition = 0;
     if (!addFirst) {
       for (const task of records) {
-        if (taskOrderScope(task) === taskOrderScope({ listId })) position = Math.max(position, (task.position || 0) + 1);
+        if (taskOrderScope(task) === taskOrderScope(placement)) position = Math.max(position, (task.position || 0) + 1);
         if (inProject(task)) projectPosition = Math.max(projectPosition, (task.projectPosition ?? -1) + 1);
       }
     }
-    const block = createTaskBlock(titles, { description, listId, position, projectId: project.id, projectSectionId: sectionId, projectPosition }, records);
+    const block = createTaskBlock(titles, { description, ...placement, position, projectId: project.id, projectSectionId, projectPosition }, records);
     const shifted = addFirst ? prependTaskBlock(records, block, inProject)
       .map(task => ({ ...task, updatedAt: block[0].updatedAt })) : [];
     return { tasks: [...block, ...shifted] };
   });
-  await rememberProjectList(project.id, listId);
+  await rememberProjectList(project.id, placement.listId);
 }
 
 async function toggleProjectStatus() {
@@ -1683,7 +1698,11 @@ projectEls.hideRoot.addEventListener("change", () => setProjectRootHidden(projec
 projectEls.editClose.addEventListener("click", () => saveProjectFields({ closeAfter: true }));
 projectEls.tasksExpand.addEventListener("click", toggleProjectTasks);
 projectEls.mainComplete.addEventListener("click", toggleProjectStatus);
-[projectEls.title, projectEls.description, projectEls.dueDate, projectEls.dueTime, projectEls.defaultList].forEach(field => field.addEventListener("input", markProjectDirty));
+[projectEls.title, projectEls.description, projectEls.dueDate, projectEls.dueTime, projectEls.defaultSection].forEach(field => field.addEventListener("input", markProjectDirty));
+projectEls.defaultList.addEventListener("change", () => {
+  renderProjectDefaultSection();
+  markProjectDirty();
+});
 projectEls.datePickerOpen.addEventListener("click", () => {
   editingSelectedTaskDates = false;
   editingProjectDate = true;
@@ -1785,22 +1804,17 @@ projectEls.addNewFirst.addEventListener("change", async () => {
 });
 projectEls.actionsTrigger.addEventListener("click", () => {
   const open = projectEls.actionsMenu.hidden;
-  projectEls.actionsMenu.hidden = !open;
-  projectEls.actionsTrigger.setAttribute("aria-expanded", String(open));
-  if (open) projectEls.actionsMenu.querySelector("button:not([hidden])").focus();
+  if (!open) { closeProjectActions(); return; }
+  openPositionedMenu(projectEls.actionsMenu, projectEls.actionsTrigger);
+  projectEls.actionsTrigger.setAttribute("aria-expanded", "true");
+  focusMenuItem(projectEls.actionsMenu);
 });
 document.addEventListener("click", event => {
   if (!event.target.closest("#project-actions-menu, #project-actions-trigger")) closeProjectActions();
   if (!event.target.closest(".project-copy-menu")) document.querySelector(".project-copy-menu").open = false;
 });
 projectEls.actionsMenu.addEventListener("keydown", event => {
-  const buttons = [...projectEls.actionsMenu.querySelectorAll("button:not([hidden])")];
-  const index = buttons.indexOf(document.activeElement);
   if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeProjectActions({ focus: true }); }
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    buttons[(index + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length].focus();
-  }
   if (event.key === "Tab") closeProjectActions({ focus: true });
 });
 projectEls.sectionsOpen.addEventListener("click", openProjectSections);
@@ -1848,8 +1862,25 @@ for (const [dialog, close] of [[projectEls.sectionsDialog, closeProjectSections]
     if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) close();
   });
 }
-document.querySelector(".project-copy-menu").addEventListener("click", event => {
-  if (event.target.closest("button")) event.currentTarget.open = false;
+const projectCopyMenu = document.querySelector(".project-copy-menu");
+const projectCopyTrigger = projectCopyMenu.querySelector("summary");
+const projectCopyOptions = projectCopyMenu.querySelector("div");
+projectCopyMenu.addEventListener("click", event => {
+  if (event.target.closest("summary")) {
+    event.preventDefault();
+    projectCopyMenu.open = !projectCopyMenu.open;
+    if (projectCopyMenu.open) {
+      positionMenu(projectCopyOptions, projectCopyTrigger);
+      focusMenuItem(projectCopyOptions);
+    }
+  } else if (event.target.closest("button")) projectCopyMenu.open = false;
+});
+projectCopyMenu.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !projectCopyMenu.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  projectCopyMenu.open = false;
+  projectCopyTrigger.focus({ preventScroll: true });
 });
 async function runProjectMenuAction(action) {
   if (!await saveProjectFields()) { closeProjectActions(); return; }
@@ -1894,31 +1925,42 @@ projectEls.selectAll.addEventListener("click", () => {
   renderCurrentTasks();
 });
 projectEls.dateSelected.addEventListener("click", openSelectedTaskDatePicker);
-projectEls.listSelected.addEventListener("click", () => {
-  if (!projectEls.listOptions.hidden) resetListDropdownKeyboard(projectEls.listOptions);
-  projectEls.listOptions.hidden = !projectEls.listOptions.hidden;
-  projectEls.listOptions.scrollLeft = 0;
-  projectEls.listSelected.setAttribute("aria-expanded", String(!projectEls.listOptions.hidden));
-  if (!projectEls.listOptions.hidden && matchMedia("(max-width: 759px)").matches) {
-    positionListDropdownForKeyboard(projectEls.listOptions);
-    requestAnimationFrame(() => projectEls.listOptions.querySelector(".list-dropdown-search")?.focus({ preventScroll: true }));
-  }
-});
-projectEls.listOptions.addEventListener("click", event => {
-  const option = event.target.closest("[data-list-id]");
-  if (!option) return;
+function closeProjectListDropdown({ returnFocus = false } = {}) {
   resetListDropdownKeyboard(projectEls.listOptions);
   projectEls.listOptions.hidden = true;
   projectEls.listSelected.setAttribute("aria-expanded", "false");
-  moveSelectedTasksToList(option.dataset.listId);
+  if (returnFocus) projectEls.listSelected.focus({ preventScroll: true });
+}
+
+projectEls.listSelected.addEventListener("click", () => {
+  const options = projectEls.listOptions;
+  if (!options.hidden) { closeProjectListDropdown(); return; }
+  renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds), options, false);
+  projectEls.listSelected.setAttribute("aria-expanded", "true");
+  openListPicker(options, projectEls.listSelected);
+});
+projectEls.listOptions.addEventListener("click", event => {
+  handleSelectedListMove(event, projectEls.listOptions, () => closeProjectListDropdown({ returnFocus: true }));
+});
+projectEls.listOptions.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeProjectListDropdown({ returnFocus: true });
+});
+document.addEventListener("pointerdown", event => {
+  if (!projectEls.listOptions.hidden && !event.target.closest("#project-list-options, .project-list-dropdown")) {
+    closeProjectListDropdown();
+  }
 });
 projectEls.deleteSelected.addEventListener("click", deleteSelectedTasks);
 projectEls.selectionMoreTrigger.addEventListener("click", () => {
   const open = projectEls.selectionMoreMenu.hidden;
   projectEls.addToExisting.disabled = !projects.some(project => project.status === "active" && project.id !== activeProjectId);
-  projectEls.selectionMoreMenu.hidden = !open;
-  projectEls.selectionMoreTrigger.setAttribute("aria-expanded", String(open));
-  if (open) projectEls.selectionMoreMenu.querySelector("button:not([hidden]):not(:disabled)")?.focus();
+  if (!open) { closeProjectSelectionMore(); return; }
+  openPositionedMenu(projectEls.selectionMoreMenu, projectEls.selectionMoreTrigger);
+  projectEls.selectionMoreTrigger.setAttribute("aria-expanded", "true");
+  focusMenuItem(projectEls.selectionMoreMenu);
 });
 projectEls.addToExisting.addEventListener("click", () => openCreateFromStepsDialog("existing"));
 projectEls.createFromSteps.addEventListener("click", () => openCreateFromStepsDialog("new"));
@@ -1930,7 +1972,7 @@ projectEls.showOutside.addEventListener("click", toggleSelectedProjectStepVisibi
 projectEls.detachSelected.addEventListener("click", detachSelectedProjectSteps);
 document.addEventListener("click", event => { if (!event.target.closest(".project-selection-more")) closeProjectSelectionMore(); });
 projectEls.selectionMore.addEventListener("keydown", event => {
-  if (event.key === "Escape") { event.preventDefault(); closeProjectSelectionMore({ focus: true }); }
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeProjectSelectionMore({ focus: true }); }
 });
 projectEls.createFromStepsCancel.addEventListener("click", closeCreateFromStepsDialog);
 projectEls.createFromStepsConfirm.addEventListener("click", createProjectFromSelectedSteps);

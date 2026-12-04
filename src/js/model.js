@@ -38,7 +38,7 @@ function createSection(values = {}) {
   return { ...baseRecord(values), ...values, listId: values.listId, title: String(values.title || "").trim(), description: values.description || "", position: Number.isFinite(values.position) ? values.position : 0, collapsed: values.collapsed === true };
 }
 function createProject(values = {}) {
-  return { ...baseRecord(values), ...values, title: String(values.title || "").trim(), goal: values.goal || "", description: values.description || "", status: values.status === "completed" ? "completed" : "active", dueDate: values.dueDate || null, dueTime: values.dueDate && values.dueTime ? values.dueTime : null, showCountdown: values.showCountdown === true, lastListId: typeof values.lastListId === "string" ? values.lastListId : null, defaultListId: typeof values.defaultListId === "string" ? values.defaultListId : null, addNewTasksFirst: values.addNewTasksFirst === true, unsectionedCollapsed: values.unsectionedCollapsed === true, unsectionedHidden: values.unsectionedHidden === true, unsectionedPosition: Number.isSafeInteger(values.unsectionedPosition) && values.unsectionedPosition >= 0 ? values.unsectionedPosition : 0, projectSections: Array.isArray(values.projectSections) ? values.projectSections : [], completedAt: values.completedAt || null, position: Number.isFinite(values.position) ? values.position : 0 };
+  return { ...baseRecord(values), ...values, title: String(values.title || "").trim(), goal: values.goal || "", description: values.description || "", status: values.status === "completed" ? "completed" : "active", dueDate: values.dueDate || null, dueTime: values.dueDate && values.dueTime ? values.dueTime : null, showCountdown: values.showCountdown === true, lastListId: typeof values.lastListId === "string" ? values.lastListId : null, defaultListId: typeof values.defaultListId === "string" ? values.defaultListId : null, defaultListSectionId: values.defaultListId && typeof values.defaultListSectionId === "string" ? values.defaultListSectionId || null : null, addNewTasksFirst: values.addNewTasksFirst === true, unsectionedCollapsed: values.unsectionedCollapsed === true, unsectionedHidden: values.unsectionedHidden === true, unsectionedPosition: Number.isSafeInteger(values.unsectionedPosition) && values.unsectionedPosition >= 0 ? values.unsectionedPosition : 0, projectSections: Array.isArray(values.projectSections) ? values.projectSections : [], completedAt: values.completedAt || null, position: Number.isFinite(values.position) ? values.position : 0 };
 }
 function projectFromTask(task, projectRecords) {
   if (task.status !== "active") throw new Error("Лише активне завдання можна перетворити на проєкт");
@@ -47,6 +47,20 @@ function projectFromTask(task, projectRecords) {
   return createProject({ title, description: task.description || "", dueDate: task.dueDate || null,
     dueTime: task.dueTime || null, ...restoredProjectLayout(task), position: nextProjectPosition(projectRecords) });
 }
+function projectDefaultListSectionId(project, sections) {
+  const { defaultListId, defaultListSectionId } = project;
+  return defaultListId && defaultListSectionId &&
+    sections.some(section => section.id === defaultListSectionId && section.listId === defaultListId)
+    ? defaultListSectionId : null;
+}
+
+function projectStepListPlacement(project, lists, sections) {
+  const preferredListId = project.defaultListId || project.lastListId;
+  const listId = lists.some(list => list.id === preferredListId) ? preferredListId : INBOX_LIST_ID;
+  const sectionId = listId === project.defaultListId ? projectDefaultListSectionId(project, sections) : null;
+  return { listId, sectionId };
+}
+
 function projectFromSelectedSteps(title, sourceProjectId, selectedIds, taskRecords, projectRecords) {
   const name = String(title || "").trim();
   if (!name) throw new Error("Введіть назву проєкту");

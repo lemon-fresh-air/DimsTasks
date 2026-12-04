@@ -182,7 +182,6 @@ function renderCurrentTasks() {
     sections);
   syncListSectionSelection();
   updateMainMenuTaskCounts(tasks);
-  renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds));
   renderProjects();
   els.daySwitch.hidden = !isDayList();
   els.daySwitch.textContent = activeListId === TOMORROW_LIST_ID ? "← Сьогодні" : "Завтра →";
@@ -1551,23 +1550,36 @@ async function animateSelectedTasksToList(selectedIds, previousPositions, diagno
   return rendered;
 }
 
-async function moveSelectedTasksToList(listId) {
+function handleSelectedListMove(event, container, close) {
+  const option = event.target.closest("[data-list-id], [data-move-list-id]");
+  if (!option) return;
+  const { listId, moveListId, sectionId } = option.dataset;
+  if (listId && showMoveSectionOptions(container, listId, close)) return;
+  close();
+  moveSelectedTasksToList(listId || moveListId, sectionId || null);
+}
+
+async function moveSelectedTasksToList(listId, sectionId = null) {
   const diagnosticOp = diagnostics.start("task.move_bulk", { to: listId, count: selectedTaskIds.size });
-  if (!lists.some(list => list.id === listId)) {
+  if (!lists.some(list => list.id === listId) || (sectionId && !listSections(listId).some(section => section.id === sectionId))) {
     diagnostics.capture("operation.rejected", diagnosticOp);
     closeSelectedListDropdown({ returnFocus: true });
     return;
   }
   const selectedIds = new Set(selectedTaskIds);
-  const selected = tasks.filter(task => selectedIds.has(task.id)).sort(compareTasks);
+  const surface = !projectEls.screen.hidden ? projectEls.taskList : !upcoming.screen.hidden ? upcoming.feed : els.list;
+  const visibleOrder = new Map([...surface.querySelectorAll(".swipe-row[data-id]")]
+    .map((row, position) => [row.dataset.id, position]));
+  const selected = tasks.filter(task => selectedIds.has(task.id)).sort((a, b) =>
+    (visibleOrder.get(a.id) ?? visibleOrder.size) - (visibleOrder.get(b.id) ?? visibleOrder.size) || compareTasks(a, b));
   if (!selected.length) { diagnostics.capture("operation.rejected", diagnosticOp); return; }
   const updatedAt = new Date().toISOString();
-  const movedTasks = selected.map((task, position) => ({ ...task, listId, sectionId: null, position, updatedAt }));
+  const movedTasks = selected.map((task, position) => ({ ...task, listId, sectionId, position, updatedAt }));
   diagnostics.capture("move.planned", diagnosticOp, { count: selected.length, sample: selected, to: listId });
   const movedById = new Map(movedTasks.map(task => [task.id, task]));
   const targetCount = movedTasks.length;
   const shiftedTasks = tasks
-    .filter(task => !selectedIds.has(task.id) && (task.listId || INBOX_LIST_ID) === listId && !task.sectionId)
+    .filter(task => !selectedIds.has(task.id) && taskOrderScope(task) === taskOrderScope(movedTasks[0]))
     .map(task => ({ ...task, position: (Number.isFinite(task.position) ? task.position : 0) + targetCount, updatedAt }));
   const shiftedById = new Map(shiftedTasks.map(task => [task.id, task]));
   const previousPositions = captureTaskPositions();
@@ -1595,11 +1607,11 @@ async function moveSelectedTasksToList(listId) {
   }
 }
 
-async function persistTaskListMove(task, listId) {
+async function persistTaskListMove(task, listId, sectionId = null) {
   const diagnosticOp = diagnostics.context() || diagnostics.start("task.move");
   diagnostics.capture("move.planned", diagnosticOp, { task: task.id, from: task.listId, to: listId, position: task.position });
   const updatedAt = new Date().toISOString();
-  const movedTask = { ...task, listId, sectionId: null, position: 0, updatedAt };
+  const movedTask = { ...task, listId, sectionId, position: 0, updatedAt };
   const shiftedTasks = tasks
     .filter(item => item.id !== task.id && taskOrderScope(item) === taskOrderScope(movedTask))
     .map(item => ({ ...item, position: (Number.isFinite(item.position) ? item.position : 0) + 1, updatedAt }));
@@ -2340,7 +2352,7 @@ function closeFabCreateMenu({ restoreFocus = false } = {}) {
 }
 function openFabCreateMenu() {
   fabAddFromSearch.hidden = activeListId !== TODAY_LIST_ID && upcoming.screen.hidden;
-  fabCreateMenu.hidden = false;
+  openPositionedMenu(fabCreateMenu, els.add);
   els.add.setAttribute("aria-expanded", "true");
   document.querySelector("#fab-create-checklist").focus();
 }
@@ -2983,13 +2995,14 @@ function closeTaskSelectionMore({ returnFocus = false } = {}) {
 
 taskSelectionMoreTrigger.addEventListener("click", () => {
   if (!taskSelectionMoreMenu.hidden) { closeTaskSelectionMore(); return; }
-  taskSelectionMoreMenu.hidden = false;
+  openPositionedMenu(taskSelectionMoreMenu, taskSelectionMoreTrigger);
   taskSelectionMoreTrigger.setAttribute("aria-expanded", "true");
   taskSelectionMoreMenu.querySelector("button:not([hidden])").focus({ preventScroll: true });
 });
 taskSelectionMoreMenu.parentElement.addEventListener("keydown", event => {
   if (event.key === "Escape" && !taskSelectionMoreMenu.hidden) {
     event.preventDefault();
+    event.stopPropagation();
     closeTaskSelectionMore({ returnFocus: true });
   }
 });
@@ -3125,9 +3138,10 @@ function closeTaskActionsMenu({ returnFocus = false } = {}) {
 els.taskActionsTrigger.addEventListener("click", event => {
   document.querySelector("#task-merge-checklist").hidden = !els.editor.dataset.taskId || !/^\s*[-*+] \[[ xX]\](?: |$)/m.test(els.description.value || "");
   const opening = els.taskActionsMenu.hidden;
-  els.taskActionsMenu.hidden = !opening;
-  els.taskActionsTrigger.setAttribute("aria-expanded", String(opening));
-  if (opening && event.detail === 0) els.taskActionsMenu.querySelector('button:not([hidden])')?.focus();
+  if (!opening) { closeTaskActionsMenu(); return; }
+  openPositionedMenu(els.taskActionsMenu, els.taskActionsTrigger);
+  els.taskActionsTrigger.setAttribute("aria-expanded", "true");
+  if (event.detail === 0) focusMenuItem(els.taskActionsMenu);
 });
 els.taskActionsMenu.addEventListener("click", event => {
   if (event.target.closest("button")) closeTaskActionsMenu({ returnFocus: Boolean(event.target.closest("[data-rich-copy]")) });
@@ -3197,15 +3211,12 @@ els.taskDelete.addEventListener("click", async () => {
   hideTaskEditor();
   if (id) await deleteTask(id);
 });
-els.taskActionsMenu.addEventListener("keydown", event => {
-  if (event.key === "Escape") { event.preventDefault(); closeTaskActionsMenu({ returnFocus: true }); return; }
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-  const options = [...els.taskActionsMenu.querySelectorAll('button:not([hidden])')];
-  const current = options.indexOf(document.activeElement);
-  const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
-    : (current + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-  event.preventDefault();
-  options[next]?.focus();
+els.taskActionsMenu.parentElement.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !els.taskActionsMenu.hidden) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeTaskActionsMenu({ returnFocus: true });
+  }
 });
 document.addEventListener("pointerdown", event => {
   if (!els.taskActionsMenu.hidden && !event.target.closest("#task-actions-menu,#task-actions-trigger")) closeTaskActionsMenu();
@@ -3353,8 +3364,7 @@ els.dateSelected.addEventListener("click", openSelectedTaskDatePicker);
 els.listSelected.addEventListener("click", () => els.selectedListOptions.hidden ? openSelectedListDropdown() : closeSelectedListDropdown());
 els.selectedListOptions.addEventListener("click", event => {
   if (handleDropdownListCreation(event, els.selectedListOptions)) return;
-  const option = event.target.closest("[data-list-id]");
-  if (option) moveSelectedTasksToList(option.dataset.listId);
+  handleSelectedListMove(event, els.selectedListOptions, () => closeSelectedListDropdown({ returnFocus: true }));
 });
 els.selectedListOptions.addEventListener("keydown", event => {
   if (handleDropdownListCreationKeydown(event, els.selectedListOptions)) return;
@@ -3574,11 +3584,11 @@ els.taskSectionOptions.addEventListener("click", async event => {
   updateDesktopSaveState();
 });
 els.taskSectionOptions.addEventListener("keydown", event => {
-  if (event.key === "Escape") { event.preventDefault(); closeTaskSectionDropdown({ returnFocus: true }); }
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeTaskSectionDropdown({ returnFocus: true }); }
 });
 els.taskListOptions.addEventListener("keydown", event => {
   if (handleDropdownListCreationKeydown(event, els.taskListOptions)) return;
-  if (event.key === "Escape") { event.preventDefault(); closeTaskListDropdown({ returnFocus: true }); }
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeTaskListDropdown({ returnFocus: true }); }
 });
 document.addEventListener("pointerdown", event => {
   if (!els.taskListOptions.hidden && !event.target.closest(".list-dropdown")) closeTaskListDropdown();
@@ -3901,9 +3911,9 @@ els.taskProjectTrigger.addEventListener("click", () => {
     return option;
   }));
   if (!available.length) return;
-  els.taskProjectOptions.hidden = false;
+  openPositionedMenu(els.taskProjectOptions, els.taskProjectTrigger);
   els.taskProjectTrigger.setAttribute("aria-expanded", "true");
-  requestAnimationFrame(() => els.taskProjectOptions.querySelector(".is-selected")?.focus({ preventScroll: true }));
+  focusMenuItem(els.taskProjectOptions);
 });
 els.taskProjectOptions.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeTaskProjectDropdown({ returnFocus: true }); }
@@ -3963,7 +3973,8 @@ els.taskAttachProject.addEventListener("click", () => {
 });
 els.taskAttachProjectTrigger.addEventListener("click", () => {
   const open = els.taskAttachProjectOptions.hidden;
-  els.taskAttachProjectOptions.hidden = !open;
+  if (open) openPositionedMenu(els.taskAttachProjectOptions, els.taskAttachProjectTrigger);
+  else els.taskAttachProjectOptions.hidden = true;
   els.taskAttachProjectTrigger.setAttribute("aria-expanded", String(open));
   if (open) els.taskAttachProjectOptions.querySelector(`[data-project-id="${CSS.escape(els.taskAttachProjectTrigger.dataset.projectId)}"]`)?.focus();
 });

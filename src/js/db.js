@@ -209,7 +209,7 @@ const appDb = {
       projectRequest.onsuccess = () => {
         const cursor = projectRequest.result;
         if (!cursor) return;
-        cursor.update({ ...cursor.value, lastListId: null, defaultListId: null, updatedAt: now });
+        cursor.update({ ...cursor.value, lastListId: null, defaultListId: null, defaultListSectionId: null, updatedAt: now });
         cursor.continue();
       };
     }

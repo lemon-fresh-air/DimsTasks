@@ -17,8 +17,8 @@ const context = vm.createContext({
   URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
   document: { createElement: () => ({ click() {} }) }
 });
-vm.runInContext(`${model}\n${importExport}\nthis.backup = { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, BACKUP_FORMAT_VERSION };`, context);
-const { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, BACKUP_FORMAT_VERSION } = context.backup;
+vm.runInContext(`${model}\n${importExport}\nthis.backup = { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, prepareBackup, BACKUP_FORMAT_VERSION };`, context);
+const { parseBackup, readBackup, validateBackupData, mergeBackupData, completeBackupFields, backupFileName, withBackupNaming, preserveBackupNaming, normalizeBackupTodayLayout, prepareBackup, BACKUP_FORMAT_VERSION } = context.backup;
 const { assignProjectsToOverviewSection } = vm.runInContext("({ assignProjectsToOverviewSection })", context);
 const file = (value, name) => ({ name, text: async () => JSON.stringify(value) });
 const stamp = "2026-01-01T00:00:00.000Z";
@@ -462,4 +462,36 @@ test("backup preserves the Today creation mode and accepts previous workflow set
   await assert.rejects(parseBackup(file(withMode("invalid"))), /Некоректне налаштування/);
   const legacy = { ...payload, formatVersion: 25, data: { ...data, settings: [{ ...workflow, groupTasksWithoutDueDate: false }] } };
   assert.equal((await parseBackup(file(legacy))).settings[0].todayTaskCreationMode, undefined);
+});
+
+test("backup 31 round-trips valid project list sections and safely reads older projects", async t => {
+  const current = completeBackupFields(structuredClone(data));
+  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", position: 1 });
+  current.sections.push({ ...base("prep"), listId: "work", title: "Підготовка", description: "", position: 0 });
+  current.projects.push({ ...base("project"), title: "Проєкт", goal: "", description: "", status: "active",
+    dueDate: null, dueTime: null, showCountdown: false, lastListId: null, defaultListId: "work",
+    defaultListSectionId: "prep", addNewTasksFirst: false, unsectionedHidden: false,
+    unsectionedPosition: 0, completedAt: null, position: 0 });
+  context.appDb.exportAll = async () => current;
+  t.after(() => { delete context.appDb.exportAll; });
+  const payload = JSON.parse(await (await prepareBackup()).blob.text());
+  assert.equal(payload.formatVersion, 31);
+  assert.equal(payload.data.projects[0].defaultListSectionId, "prep");
+  const imported = await parseBackup(file(payload));
+  assert.equal(imported.projects[0].defaultListSectionId, "prep");
+
+  const legacy = structuredClone(payload);
+  legacy.formatVersion = 30;
+  delete legacy.data.projects[0].defaultListSectionId;
+  assert.equal((await parseBackup(file(legacy))).projects[0].defaultListSectionId, null);
+
+  const missing = structuredClone(payload);
+  missing.data.sections = [];
+  assert.equal((await parseBackup(file(missing))).projects[0].defaultListSectionId, null);
+  const wrongList = structuredClone(payload);
+  wrongList.data.projects[0].defaultListId = "inbox";
+  assert.equal((await parseBackup(file(wrongList))).projects[0].defaultListSectionId, null);
+  const malformed = structuredClone(payload);
+  malformed.data.projects[0].defaultListSectionId = 2;
+  await assert.rejects(parseBackup(file(malformed)), /Некоректний проєкт/);
 });

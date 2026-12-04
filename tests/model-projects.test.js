@@ -6,8 +6,8 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "src", "js", "model.js"), "utf8");
 const context = vm.createContext({ crypto: { randomUUID: () => "generated-id" }, INBOX_LIST_ID: "inbox" });
-vm.runInContext(`${source}\nthis.model = { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder };`, context);
-const { createTask, createProject, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder } = context.model;
+vm.runInContext(`${source}\nthis.model = { createTask, createProject, projectStepListPlacement, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder };`, context);
+const { createTask, createProject, projectStepListPlacement, projectFromTask, projectFromSelectedSteps, taskFromProject, projectToTaskChanges, validSavedSteps, restoredProjectSteps, detachProjectTask, compareProjects, nextProjectPosition, reorderProjects, reorderProjectBlock, projectCountdown, currentProjectTask, currentProjectStepGroupColor, compareProjectTasks, visibleProjectTasks, visibleListTasks, reorderProjectSteps, reorderProjectStepBlock, normalizeTaskOrder } = context.model;
 
 test("project visibility survives moving and saving steps and clears on detachment", () => {
   const project = createProject({ id: "original", title: "Проєкт" });
@@ -406,4 +406,21 @@ test("project remembers a valid last list and legacy projects default safely", (
   assert.equal(createProject({ title: "remembered", lastListId: "work" }).lastListId, "work");
   assert.equal(createProject({ title: "append", addNewTasksFirst: false }).addNewTasksFirst, false);
   assert.equal(createProject({ title: "prepend", addNewTasksFirst: true }).addNewTasksFirst, true);
+});
+
+test("new project steps use only a section of the fixed list", () => {
+  const lists = [{ id: "work" }, { id: "personal" }];
+  const sections = [{ id: "prep", listId: "work" }];
+  const project = createProject({ defaultListId: "work", defaultListSectionId: "prep", lastListId: "personal" });
+  const place = (record, availableLists = lists, availableSections = sections) =>
+    ({ ...projectStepListPlacement(record, availableLists, availableSections) });
+
+  assert.deepEqual(place(project), { listId: "work", sectionId: "prep" });
+  assert.deepEqual(place(project, lists, []), { listId: "work", sectionId: null });
+  assert.deepEqual(place({ ...project, defaultListId: "personal" }), { listId: "personal", sectionId: null });
+  assert.deepEqual(place(project, [{ id: "personal" }]), { listId: "inbox", sectionId: null });
+  assert.deepEqual(place({ ...project, defaultListId: null, lastListId: "work" }), { listId: "work", sectionId: null });
+  assert.deepEqual(place({ defaultListId: "work" }), { listId: "work", sectionId: null });
+  assert.equal(createProject({ defaultListId: "work" }).defaultListSectionId, null);
+  assert.equal(createProject({ defaultListSectionId: "prep" }).defaultListSectionId, null);
 });

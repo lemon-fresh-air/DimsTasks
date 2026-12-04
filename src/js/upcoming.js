@@ -390,9 +390,10 @@ upcoming.feed.addEventListener("keydown", event => {
 upcomingMore.addEventListener("click", () => {
   closeUpcomingListDropdown();
   const menu = document.querySelector("#upcoming-selection");
-  menu.hidden = !menu.hidden;
-  document.querySelector("#upcoming-more").setAttribute("aria-expanded", String(!menu.hidden));
-  if (!menu.hidden) menu.querySelector("button:not([hidden])")?.focus();
+  if (!menu.hidden) { closeUpcomingMenu(); return; }
+  openPositionedMenu(menu, upcomingMore);
+  upcomingMore.setAttribute("aria-expanded", "true");
+  focusMenuItem(menu);
 });
 document.addEventListener("click", event => {
   if (!event.target.closest(".upcoming-heading-actions")) {
@@ -401,7 +402,7 @@ document.addEventListener("click", event => {
   }
 });
 document.querySelector("#upcoming-selection").addEventListener("keydown", event => {
-  if (event.key === "Escape") { event.preventDefault(); closeUpcomingMenu({ restoreFocus: true }); }
+  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeUpcomingMenu({ restoreFocus: true }); }
 });
 document.querySelector("#upcoming-selection-all").addEventListener("click", () => {
   const ids = [...upcoming.feed.querySelectorAll(".swipe-row")].map(row => row.dataset.id);
@@ -413,15 +414,12 @@ upcomingMove.addEventListener("click", () => {
   if (!selectedTaskIds.size) return;
   closeUpcomingMenu();
   renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds), upcomingListOptions);
-  upcomingListOptions.hidden = false;
   upcomingMove.setAttribute("aria-expanded", "true");
-  positionListDropdownForKeyboard(upcomingListOptions);
-  upcomingListOptions.querySelector(".list-dropdown-search")?.focus({ preventScroll: true });
+  openListPicker(upcomingListOptions, upcomingMore, { searchOnDesktop: true });
 });
 upcomingListOptions.addEventListener("click", event => {
   if (handleDropdownListCreation(event, upcomingListOptions)) return;
-  const option = event.target.closest("[data-list-id]");
-  if (option) moveSelectedTasksToList(option.dataset.listId);
+  handleSelectedListMove(event, upcomingListOptions, () => closeUpcomingListDropdown({ restoreFocus: true }));
 });
 upcomingListOptions.addEventListener("keydown", event => {
   if (handleDropdownListCreationKeydown(event, upcomingListOptions)) return;

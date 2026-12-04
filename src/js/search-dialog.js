@@ -159,6 +159,7 @@ function syncSearchViewport() {
 function openSearchDestination(task, type, trigger) {
   const heading = type === "list" ? "Виберіть список" : "Виберіть проєкт";
   searchDestination.querySelector("label").textContent = heading;
+  searchDestinationInput.hidden = false;
   searchDestinationInput.value = "";
   searchDestination.dataset.taskId = task.id;
   const options = type === "list"
@@ -169,7 +170,9 @@ function openSearchDestination(task, type, trigger) {
     })
     : projects.filter(project => project.id !== task.projectId && project.status === "active")
       .sort(compareProjects).map(createTaskProjectOption);
+  searchDestinationOptions.setAttribute("aria-label", heading);
   searchDestinationOptions.replaceChildren(...options);
+  searchDestination.scrollTop = 0;
   searchDestination.querySelector("p").hidden = options.length > 0;
   searchDestination.showPopover({ source: trigger });
   searchDestinationInput.focus({ preventScroll: true });
@@ -185,11 +188,19 @@ searchDestinationInput.addEventListener("input", () => {
 
 searchDestination.addEventListener("click", async event => {
   const diagnosticOp = diagnostics.start("search.destination");
-  const option = event.target.closest("[data-list-id], [data-project-id]");
+  const option = event.target.closest("[data-list-id], [data-move-list-id], [data-project-id]");
   if (!option || globalSearch.busy) return;
   const task = tasks.find(item => item.id === searchDestination.dataset.taskId);
   if (task?.status !== "active") return;
-  const list = lists.find(item => item.id === option.dataset.listId && item.id !== task.listId);
+  const { listId, moveListId, sectionId } = option.dataset;
+  const list = lists.find(item => item.id === (listId || moveListId) && item.id !== task.listId);
+  if (moveListId && (!list || (sectionId && !listSections(list.id).some(section => section.id === sectionId)))) return;
+  if (listId && list && showMoveSectionOptions(searchDestinationOptions, listId, () => searchDestination.hidePopover())) {
+    searchDestinationOptions.querySelectorAll("[role=option]").forEach(button => button.removeAttribute("role"));
+    searchDestination.querySelector("label").textContent = "Виберіть секцію";
+    searchDestinationInput.hidden = true;
+    return;
+  }
   const project = projects.find(item => item.id === option.dataset.projectId && item.id !== task.projectId && item.status === "active");
   if (!list && (!project || hasSavedProjectContent(task))) return;
   event.stopPropagation();
@@ -197,7 +208,7 @@ searchDestination.addEventListener("click", async event => {
   try {
     searchDestination.hidePopover();
     if (list) {
-      await persistTaskListMove(task, list.id);
+      await persistTaskListMove(task, list.id, sectionId || null);
       await refresh();
       toast(`Завдання переміщено до «${displayListTitle(list)}»`);
     } else {
@@ -435,18 +446,13 @@ function appendSearchHighlight(container, text, matches, start = 0, end = text.l
   container.append(text.slice(offset, end));
 }
 
-function searchControl(action, text, label = text, iconClass) {
+function searchControl(action, text, label = text, icon = null) {
   const button = document.createElement("button");
   button.type = "button";
   button.dataset.searchAction = action;
   button.textContent = text;
   button.setAttribute("aria-label", label);
-  if (iconClass) {
-    const icon = document.createElement("span");
-    icon.className = iconClass;
-    icon.setAttribute("aria-hidden", "true");
-    button.prepend(icon);
-  }
+  if (icon) button.prepend(icon);
   return button;
 }
 
@@ -501,26 +507,24 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
     trigger.popoverTargetElement = menu;
     if (!entry.completed) {
       const label = taskTodayActionLabel(entry.manuallyToday, entry.dueToday);
-      menu.append(searchControl(entry.manuallyToday ? "remove-today" : "add-today", label, label, "sun-icon"));
+      menu.append(searchControl(entry.manuallyToday ? "remove-today" : "add-today", label, label, menuIcon("today")));
     }
     if (entry.canMoveList) {
       const label = "Перемістити в інший список";
-      menu.append(searchControl("pick-list", label, label, "inbox-icon"));
+      menu.append(searchControl("pick-list", label, label, menuIcon("move")));
     }
     if (entry.canMoveProject) {
       const label = entry.projectId ? "Перемістити до проєкту" : "Додати до проєкту";
-      menu.append(searchControl("pick-project", label, label, "projects-icon"));
+      menu.append(searchControl("pick-project", label, label, menuIcon("project-add")));
     }
-    menu.append(searchControl("delete", "Видалити", "Видалити", "trash-icon"));
+    menu.append(searchControl("delete", "Видалити", "Видалити", menuIcon("delete")));
     menu.addEventListener("beforetoggle", event => {
       if (event.newState !== "open") return;
-      const anchor = trigger.getBoundingClientRect();
-      const bounds = row.closest("dialog").getBoundingClientRect();
-      menu.style.right = `${document.documentElement.clientWidth - anchor.right}px`;
-      const height = 16 + menu.childElementCount * 50;
-      const openAbove = anchor.bottom + height > bounds.bottom && anchor.top - bounds.top > bounds.bottom - anchor.bottom;
-      menu.style.top = `${openAbove ? anchor.top - 6 : anchor.bottom + 6}px`;
-      menu.classList.toggle("opens-above", openAbove);
+      menu.style.right = `${document.documentElement.clientWidth - trigger.getBoundingClientRect().right}px`;
+      positionMenu(menu, trigger, row.closest("dialog"));
+    });
+    menu.addEventListener("toggle", event => {
+      if (event.newState === "open") focusMenuItem(menu);
     });
     actions.append(trigger, menu);
     row.append(actions);
