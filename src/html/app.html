@@ -15,7 +15,7 @@
   </svg>
   <header class="page-header">
     <div id="normal-header">
-      <div class="page-title-row"><h1 id="current-list-heading">Нові</h1><button id="day-switch" class="day-switch" type="button" hidden>Завтра →</button><button id="list-editor-open" class="list-editor-open" type="button" aria-label="Редагувати список" aria-controls="list-editor" aria-expanded="false" hidden><span class="edit-list-icon" aria-hidden="true"></span></button></div>
+      <div class="page-title-row"><h1 id="current-list-heading">Нові</h1><button id="day-switch" class="day-switch" type="button" hidden>Завтра →</button><button id="list-editor-open" class="list-editor-open" type="button" aria-label="Налаштування списку" aria-controls="list-editor" aria-expanded="false" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 2h4l.5 2.3 1.5.6 2-1.2 2.8 2.8-1.2 2 .6 1.5 2.3.5v4l-2.3.5-.6 1.5 1.2 2-2.8 2.8-2-1.2-1.5.6L14 22h-4l-.5-2.3-1.5-.6-2 1.2-2.8-2.8 1.2-2-.6-1.5L1.5 14v-4l2.3-.5.6-1.5-1.2-2L6 3.2l2 1.2 1.5-.6z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
       <p id="task-count">0 завдань</p>
     </div>
     <div id="selection-toolbar" class="selection-toolbar" hidden>
@@ -402,7 +402,7 @@
         </div>
       </section>
     </div>
-    <p class="settings-version"><span>Версія 0.39.1 · 4 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.40 · 4 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -447,6 +447,7 @@
     <form id="list-editor-form" class="list-editor-form">
       <label for="list-editor-name">Назва</label>
       <input id="list-editor-name" name="name" type="text" maxlength="80" autocomplete="off" required>
+      <label class="list-editor-archive-row"><span>Архівований</span><span class="theme-switch"><input id="list-editor-archived" type="checkbox" role="switch"><span aria-hidden="true"></span></span></label>
       <p id="list-editor-error" class="form-error" role="alert" hidden></p>
       <button id="list-editor-save" class="primary-action" type="submit">Зберегти</button>
     </form>

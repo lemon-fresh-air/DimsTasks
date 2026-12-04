@@ -5,8 +5,10 @@ function baseRecord(values = {}) {
   return { id: values.id || crypto.randomUUID(), entityVersion: values.entityVersion || ENTITY_VERSION, createdAt: values.createdAt || now, updatedAt: values.updatedAt || now, customFields: values.customFields || {} };
 }
 function createList(values = {}) {
-  return { ...baseRecord(values), ...values, title: String(values.title || "").trim(), description: values.description || "", kind: values.kind || "regular", position: Number.isFinite(values.position) ? values.position : 0 };
+  const kind = values.kind || "regular";
+  return { ...baseRecord(values), ...values, title: String(values.title || "").trim(), description: values.description || "", kind, isListArchived: kind === "regular" && values.isListArchived === true, position: Number.isFinite(values.position) ? values.position : 0 };
 }
+function isListArchived(list) { return list?.kind === "regular" && list.isListArchived === true; }
 function displayListTitle(list) {
   if (list?.kind === "inbox") return "Нові";
   if (list?.id === "system-list-tomorrow") return "Завтра";
@@ -24,7 +26,11 @@ function reorderLists(records, selectedIds, beforeId) {
   const regular = records.filter(list => list.kind !== "inbox").sort(compareLists);
   const selected = regular.filter(list => selectedIds.has(list.id));
   if (!selected.length) return records;
-  const remaining = regular.filter(list => !selectedIds.has(list.id));
+  const archived = isListArchived(selected[0]);
+  const target = regular.find(list => list.id === beforeId);
+  if (selected.some(list => isListArchived(list) !== archived) || target && isListArchived(target) !== archived) return records;
+  const group = regular.filter(list => isListArchived(list) === archived);
+  const remaining = group.filter(list => !selectedIds.has(list.id));
   const insertionIndex = beforeId ? remaining.findIndex(list => list.id === beforeId) : remaining.length;
   const ordered = remaining.slice();
   ordered.splice(insertionIndex < 0 ? remaining.length : insertionIndex, 0, ...selected);

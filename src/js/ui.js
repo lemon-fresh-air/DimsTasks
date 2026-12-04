@@ -175,6 +175,7 @@ const els = {
   listEditor: document.querySelector("#list-editor"),
   listEditorClose: document.querySelector("#list-editor-close"),
   listEditorForm: document.querySelector("#list-editor-form"),
+  listEditorArchived: document.querySelector("#list-editor-archived"),
   listEditorName: document.querySelector("#list-editor-name"),
   listEditorError: document.querySelector("#list-editor-error"),
   listDeleteOpen: document.querySelector("#list-delete-open"),
@@ -331,18 +332,78 @@ function taskTodayActionLabel(manuallyToday, dueToday) {
   return dueToday ? "Зняти ручне додавання" : "Прибрати зі «Сьогодні»";
 }
 
+function setArchiveGroupExpanded(group, expanded) {
+  group.querySelector(".list-archive-trigger").setAttribute("aria-expanded", String(expanded));
+  group.querySelector(".list-archive-panel").inert = !expanded;
+}
+
+function groupedListRows(lists, renderRow, container, state = { expanded: false }) {
+  const rows = lists.filter(list => !isListArchived(list)).map(renderRow);
+  const archived = lists.filter(isListArchived).map(renderRow);
+  if (!archived.length) return rows;
+
+  const inMainMenu = container === els.mainMenuLists;
+  const group = document.createElement(inMainMenu ? "div" : "span");
+  group.className = "list-archive-group";
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "list-archive-trigger";
+  trigger.textContent = "Архівовані списки";
+  const panel = document.createElement("span");
+  panel.id = `${container.id}-archive-panel`;
+  panel.className = "list-archive-panel";
+  trigger.setAttribute("aria-controls", panel.id);
+  const items = document.createElement("span");
+  items.className = "list-archive-items";
+  items.append(...archived);
+  panel.append(items);
+  if (inMainMenu) {
+    const heading = document.createElement("h2");
+    heading.className = "list-section-heading";
+    trigger.classList.add("list-section-toggle");
+    const label = document.createElement("span");
+    label.className = "list-section-label";
+    label.textContent = trigger.textContent;
+    const count = document.createElement("span");
+    count.className = "list-section-count";
+    count.textContent = String(archived.length);
+    count.setAttribute("aria-label", `Списків: ${archived.length}`);
+    trigger.replaceChildren(label, count);
+    heading.append(trigger);
+    group.append(heading, panel);
+  } else {
+    group.append(trigger, panel);
+  }
+  setArchiveGroupExpanded(group, state.expanded);
+  trigger.addEventListener("click", () => {
+    const expanded = trigger.getAttribute("aria-expanded") === "false";
+    if (!container.querySelector(".list-dropdown-search")?.value.trim()) state.expanded = expanded;
+    group.dataset.manualExpanded = String(state.expanded);
+    setArchiveGroupExpanded(group, expanded);
+    if (!expanded) panel.querySelector(".list-dropdown-keyboard-active")?.classList.remove("list-dropdown-keyboard-active");
+    state.onToggle?.(expanded);
+  });
+  rows.push(group);
+  return rows;
+}
+
+function updateMainMenuListSelection(count) {
+  els.mainMenuLists.classList.toggle("selection-mode", count > 0);
+  els.mainMenuNormalHeader.hidden = count > 0;
+  els.mainMenuSelectionToolbar.hidden = count === 0;
+  els.mainMenuSelectionCount.textContent = `Вибрано: ${count}`;
+}
+
 function renderMainMenuLists(lists, activeListId, selectedIds = new Set(), tasks = []) {
   const counts = taskCountsByList(tasks);
-  els.mainMenuLists.classList.toggle("selection-mode", selectedIds.size > 0);
-  els.mainMenuNormalHeader.hidden = selectedIds.size > 0;
-  els.mainMenuSelectionToolbar.hidden = selectedIds.size === 0;
-  els.mainMenuSelectionCount.textContent = `Вибрано: ${selectedIds.size}`;
-  els.mainMenuLists.replaceChildren(...lists.map(list => {
+  updateMainMenuListSelection(selectedIds.size);
+  els.mainMenuLists.replaceChildren(...groupedListRows(lists, list => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "main-menu-item";
     button.dataset.listId = list.id;
     button.dataset.listKind = list.kind;
+    button.dataset.listArchived = String(isListArchived(list));
     const active = list.id === activeListId;
     const selected = selectedIds.has(list.id);
     button.classList.toggle("active", active);
@@ -361,7 +422,7 @@ function renderMainMenuLists(lists, activeListId, selectedIds = new Set(), tasks
     label.textContent = displayListTitle(list);
     button.append(icon, count, label);
     return button;
-  }));
+  }, els.mainMenuLists, mainMenuArchive));
 }
 
 function updateMainMenuTaskCounts(tasks) {
@@ -415,6 +476,7 @@ function createListDropdownOption(list) {
     option.type = "button";
     option.className = "list-dropdown-option";
     option.dataset.listId = list.id;
+    option.dataset.listArchived = String(isListArchived(list));
     option.setAttribute("role", "option");
     const icon = document.createElement("span");
     icon.className = list.kind === "inbox" ? "inbox-icon" : "list-menu-icon";
@@ -445,10 +507,15 @@ function createListDropdownSearch() {
       if (!option.hidden) visible++;
     }
     container.querySelector(".list-dropdown-empty").hidden = visible > 0;
+    const archive = container.querySelector(".list-archive-group");
+    if (archive) {
+      archive.hidden = !archive.querySelector("[data-list-id]:not([hidden])");
+      setArchiveGroupExpanded(archive, Boolean(query) || archive.dataset.manualExpanded === "true");
+    }
   });
   input.addEventListener("keydown", event => {
     if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key) || event.isComposing) return;
-    const options = [...row.parentElement.querySelectorAll("[data-list-id]")].filter(option => !option.hidden);
+    const options = [...row.parentElement.querySelectorAll("[data-list-id]")].filter(option => !option.closest("[hidden], [inert]"));
     if (!options.length) return;
     event.preventDefault();
     event.stopPropagation();
@@ -542,7 +609,7 @@ function openPositionedMenu(menu, anchor) {
 }
 
 function menuButtons(menu) {
-  return [...menu.querySelectorAll("button:not(:disabled)")].filter(button => !button.closest("[hidden]"));
+  return [...menu.querySelectorAll("button:not(:disabled)")].filter(button => !button.closest("[hidden], [inert]"));
 }
 
 function focusMenuItem(menu) {
@@ -680,7 +747,7 @@ function hideDropdownListCreator(container, { returnFocus = true } = {}) {
 function renderTaskListOptions(lists) {
   const selectedListId = els.taskListSelect.value;
   const selectedSectionId = els.taskSectionSelect.value;
-  els.taskListOptions.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption), createListDropdownCreator("task"));
+  els.taskListOptions.replaceChildren(...createListDropdownSearch(), ...groupedListRows(lists, createListDropdownOption, els.taskListOptions), createListDropdownCreator("task"));
   for (const option of els.taskListOptions.querySelectorAll("[data-list-id]")) {
     if (sections.some(section => section.listId === option.dataset.listId))
       option.querySelector("span:nth-child(2)").textContent += "…";
@@ -698,7 +765,7 @@ function selectedTasksListId(tasks, selectedIds) {
 
 function renderSelectedListOptions(lists, currentListId, container = els.selectedListOptions, allowCreate = true) {
   container.setAttribute("aria-label", "Призначити список");
-  container.replaceChildren(...createListDropdownSearch(), ...lists.map(createListDropdownOption),
+  container.replaceChildren(...createListDropdownSearch(), ...groupedListRows(lists, createListDropdownOption, container),
     ...(allowCreate ? [createListDropdownCreator("selection")] : []));
   for (const option of container.querySelectorAll("[data-list-id]")) {
     const selected = option.dataset.listId === currentListId;
@@ -838,6 +905,11 @@ function hideNewListForm({ returnFocus = true } = {}) {
 
 function openMainMenu({ fromHistory = false, slide = false } = {}) {
   clearSearchDestination();
+  if (!els.mainMenu.classList.contains("is-open")) {
+    mainMenuArchive.expanded = false;
+    clearArchivedListSelection();
+    renderListMenu();
+  }
   diagnostics.start("navigation.main_menu");
   clearTimeout(menuCloseTimer);
   els.mainMenu.classList.toggle("slide-open", slide);

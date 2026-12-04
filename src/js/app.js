@@ -16,6 +16,8 @@ const systemThemeQuery = matchMedia("(prefers-color-scheme: dark)");
 let selectedTaskIds = new Set();
 let selectedTodayGroupIds = new Set();
 let selectedListIds = new Set();
+const mainMenuArchive = { expanded: false, onToggle: updateArchiveListSelection };
+const desktopArchive = { expanded: false, onToggle: updateArchiveListSelection };
 let completionAudioContext;
 let editingSelectedTaskDates = false;
 let editingProjectDate = false;
@@ -195,23 +197,48 @@ function renderListNavigation() {
   renderListMenu();
 }
 
+function clearArchivedListSelection() {
+  const size = selectedListIds.size;
+  for (const list of lists) {
+    if (isListArchived(list)) selectedListIds.delete(list.id);
+  }
+  return selectedListIds.size !== size;
+}
+
+function updateDesktopListSelection(container) {
+  document.querySelector("#desktop-list-selection").hidden = selectedListIds.size === 0;
+  document.querySelector("#desktop-list-selection-count").textContent = `Вибрано: ${selectedListIds.size}`;
+  container.classList.toggle("selection-mode", selectedListIds.size > 0);
+}
+
+function updateArchiveListSelection(expanded) {
+  if (expanded || !clearArchivedListSelection()) return;
+  const desktopLists = document.querySelector("#desktop-nav-lists");
+  updateMainMenuListSelection(selectedListIds.size);
+  updateDesktopListSelection(desktopLists);
+  for (const container of [els.mainMenuLists, desktopLists]) {
+    for (const row of container.querySelectorAll('[data-list-archived="true"].selected')) {
+      row.classList.remove("selected");
+      row.setAttribute("aria-selected", "false");
+    }
+  }
+}
+
 function renderListMenu() {
   const inboxIndex = lists.findIndex(list => list.kind === "inbox");
   const menuLists = lists.slice();
   menuLists.splice(inboxIndex < 0 ? 0 : inboxIndex + 1, 0, todayList);
   renderMainMenuLists(menuLists, activeListId, selectedListIds, tasks);
   const desktopLists = document.querySelector("#desktop-nav-lists");
-  const desktopSelection = document.querySelector("#desktop-list-selection");
-  desktopSelection.hidden = selectedListIds.size === 0;
-  document.querySelector("#desktop-list-selection-count").textContent = `Вибрано: ${selectedListIds.size}`;
-  desktopLists.classList.toggle("selection-mode", selectedListIds.size > 0);
+  updateDesktopListSelection(desktopLists);
   const counts = taskCountsByList(tasks);
-  desktopLists.replaceChildren(...lists.filter(list => list.kind === "regular").map(list => {
+  desktopLists.replaceChildren(...groupedListRows(lists.filter(list => list.kind === "regular"), list => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "nav-item desktop-list-item";
     button.dataset.listId = list.id;
     button.dataset.listKind = list.kind;
+    button.dataset.listArchived = String(isListArchived(list));
     button.classList.toggle("active", list.id === activeListId && !els.shell.classList.contains("projects-mode"));
     button.classList.toggle("selected", selectedListIds.has(list.id));
     button.setAttribute("aria-selected", String(selectedListIds.has(list.id)));
@@ -231,7 +258,7 @@ function renderListMenu() {
     count.setAttribute("aria-label", `Завдань: ${count.textContent}`);
     button.append(icon, label, count);
     return button;
-  }));
+  }, desktopLists, desktopArchive));
   renderTaskListOptions(lists);
 }
 
@@ -912,6 +939,7 @@ function openListEditor() {
   clearTimeout(listEditorCloseTimer);
   cancelAnimationFrame(listEditorOpenFrame);
   els.listEditorName.value = displayListTitle(list);
+  els.listEditorArchived.checked = isListArchived(list);
   els.listDeleteOpen.hidden = false;
   els.listDeleteConfirm.hidden = true;
   showListEditorError();
@@ -958,16 +986,17 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
     els.listEditorName.focus();
     return;
   }
-  const updated = { ...list, title, updatedAt: new Date().toISOString() };
+  const isArchived = els.listEditorArchived.checked;
+  const updated = { ...list, title, isListArchived: isArchived, updatedAt: new Date().toISOString() };
   try {
     await diagnostics.bind(diagnosticOp, listDb.put)(updated);
     lists = lists.map(item => item.id === updated.id ? updated : item).sort(compareLists);
     renderListNavigation();
     renderCurrentTasks();
     closeListEditor({ fromHistory });
-    toast("Назву списку змінено");
+    toast(isArchived !== isListArchived(list) ? "Налаштування списку збережено" : "Назву списку змінено");
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    showListEditorError("Не вдалося зберегти назву. Спробуйте ще раз.");
+    showListEditorError("Не вдалося зберегти список. Спробуйте ще раз.");
   }
 }
 
@@ -2845,7 +2874,7 @@ enableHorizontalSwipe(projectEls.overview, {
 });
 enableHorizontalSwipe(els.mainMenu.querySelector(".main-menu-panel"), {
   direction: "left",
-  canStart: event => selectedListIds.size === 0 && !event.target.closest(".main-menu-footer, [data-open-search]"),
+  canStart: event => selectedListIds.size === 0 && !event.target.closest(".main-menu-footer, [data-open-search], .list-archive-trigger"),
   canComplete: () => selectedListIds.size === 0,
   onSwipe: closeMainMenu
 });

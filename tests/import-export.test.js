@@ -48,7 +48,7 @@ test("overview section backup retains grouping and rejects duplicate memberships
 });
 
 const data = {
-  lists: [{ ...base("inbox"), title: "Інбокс", description: "", kind: "inbox", position: 0 }],
+  lists: [{ ...base("inbox"), title: "Інбокс", description: "", kind: "inbox", isListArchived: false, position: 0 }],
   sections: [], projects: [],
   tasks: [{ ...base("late"), listId: "inbox", sectionId: null, projectId: null, title: "Пізно", description: "", status: "active", completedAt: null, dueDate: null, dueTime: null, position: 0, todayPosition: 2, projectPosition: null, returnedToInboxAt: "2026-01-02T00:00:00.000Z" }],
   settings: [{ ...base("appearance"), theme: "dark", useSystemTheme: false }, { ...base("workflow"), returnOverdueToInbox: true }, { ...base("navigation"), startScreen: "projects" }]
@@ -125,7 +125,7 @@ test("project root visibility survives backup and older backups default to visib
 
 test("section collapse survives backup and older sections default to expanded", async () => {
   const current = structuredClone(data);
-  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", position: 1 });
+  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", isListArchived: false, position: 1 });
   current.sections.push({ ...base("section"), listId: "work", title: "План", description: "", position: 0, collapsed: true });
   const payload = { format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data: current };
   assert.equal((await parseBackup(file(payload))).sections[0].collapsed, true);
@@ -199,7 +199,7 @@ test("current backup round-trip parser preserves appearance, workflow, and retur
 
 test("project fixed list survives format 14 and format 13 defaults to automatic", async () => {
   const current = structuredClone(data);
-  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", position: 1 });
+  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", isListArchived: false, position: 1 });
   current.projects.push({ ...base("project"), title: "Проєкт", goal: "", description: "", status: "active", dueDate: null, dueTime: null, showCountdown: false, lastListId: "inbox", defaultListId: "work", addNewTasksFirst: true, unsectionedHidden: false, unsectionedPosition: 0, completedAt: null, position: 0 });
   const restored = await parseBackup(file({ format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: BACKUP_FORMAT_VERSION, data: current }));
   assert.equal(restored.projects[0].defaultListId, "work");
@@ -429,7 +429,7 @@ test("merge keeps local on equal time, uses newer records, and retains unique re
   local.tasks[0].title = "Локально";
   const incoming = structuredClone(data);
   incoming.tasks[0].title = "Із файлу";
-  incoming.lists.push({ ...base("other"), title: "Інший", description: "", kind: "regular", position: 1 });
+  incoming.lists.push({ ...base("other"), title: "Інший", description: "", kind: "regular", isListArchived: false, position: 1 });
   let merged = mergeBackupData(local, incoming);
   assert.equal(merged.data.tasks[0].title, "Локально");
   assert.equal(merged.data.lists.length, 2);
@@ -466,7 +466,7 @@ test("backup preserves the Today creation mode and accepts previous workflow set
 
 test("backup 31 round-trips valid project list sections and safely reads older projects", async t => {
   const current = completeBackupFields(structuredClone(data));
-  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", position: 1 });
+  current.lists.push({ ...base("work"), title: "Робота", description: "", kind: "regular", isListArchived: false, position: 1 });
   current.sections.push({ ...base("prep"), listId: "work", title: "Підготовка", description: "", position: 0 });
   current.projects.push({ ...base("project"), title: "Проєкт", goal: "", description: "", status: "active",
     dueDate: null, dueTime: null, showCountdown: false, lastListId: null, defaultListId: "work",
@@ -475,7 +475,7 @@ test("backup 31 round-trips valid project list sections and safely reads older p
   context.appDb.exportAll = async () => current;
   t.after(() => { delete context.appDb.exportAll; });
   const payload = JSON.parse(await (await prepareBackup()).blob.text());
-  assert.equal(payload.formatVersion, 31);
+  assert.equal(payload.formatVersion, 32);
   assert.equal(payload.data.projects[0].defaultListSectionId, "prep");
   const imported = await parseBackup(file(payload));
   assert.equal(imported.projects[0].defaultListSectionId, "prep");
@@ -494,4 +494,53 @@ test("backup 31 round-trips valid project list sections and safely reads older p
   const malformed = structuredClone(payload);
   malformed.data.projects[0].defaultListSectionId = 2;
   await assert.rejects(parseBackup(file(malformed)), /Некоректний проєкт/);
+});
+
+test("list archive flags survive export, replacement data and merge", async () => {
+  const snapshot = { ...structuredClone(data), lists: [...data.lists,
+    { ...base("archive"), title: "Ідеї", description: "", kind: "regular", isListArchived: true, position: 1 }] };
+  const previousExport = context.appDb.exportAll;
+  context.appDb.exportAll = async () => snapshot;
+  try {
+    const { blob } = await prepareBackup();
+    const payload = JSON.parse(await blob.text());
+    assert.deepEqual(payload.data.lists.map(list => list.isListArchived), [false, true]);
+    const incoming = await parseBackup(file(payload));
+    assert.equal(incoming.lists.find(list => list.id === "archive").isListArchived, true);
+    assert.equal(mergeBackupData(data, incoming).data.lists.find(list => list.id === "archive").isListArchived, true);
+    const legacy = await parseBackup(file({ ...payload, formatVersion: 31 }));
+    assert.equal(legacy.lists.find(list => list.id === "archive").isListArchived, false);
+    for (const invalid of [undefined, "true", null]) {
+      const broken = structuredClone(payload);
+      broken.data.lists[1].isListArchived = invalid;
+      await assert.rejects(parseBackup(file(broken)), /Некоректний стан архівації/);
+    }
+    payload.data.lists[0].isListArchived = true;
+    await assert.rejects(parseBackup(file(payload)), /Некоректний стан архівації/);
+  } finally {
+    context.appDb.exportAll = previousExport;
+  }
+});
+
+test("list archive defaults and reordering keep each group independent", () => {
+  const { createList, isListArchived, reorderLists } = vm.runInContext("({ createList, isListArchived, reorderLists })", context);
+  const active = createList({ id: "active", position: 0 });
+  const legacy = { ...createList({ id: "legacy", position: 2 }) };
+  delete legacy.isListArchived;
+  const first = createList({ id: "first", position: 1, isListArchived: true });
+  const last = createList({ id: "last", position: 3, isListArchived: true });
+  const records = [active, first, legacy, last];
+  assert.equal(active.isListArchived, false);
+  assert.equal(isListArchived(legacy), false);
+  assert.equal(createList({ kind: "inbox", isListArchived: true }).isListArchived, false);
+  assert.equal(reorderLists(records, new Set(["last"]), "active"), records);
+  assert.equal(reorderLists(records, new Set(["first", "legacy"]), null), records);
+  const archiveOrder = reorderLists(records, new Set(["first"]), null);
+  assert.deepEqual(Array.from(archiveOrder.filter(isListArchived), list => [list.id, list.position]), [["last", 0], ["first", 1]]);
+  assert.equal(archiveOrder.find(list => list.id === "active"), active);
+  assert.equal(archiveOrder.find(list => list.id === "legacy"), legacy);
+  const activeOrder = reorderLists(archiveOrder, new Set(["legacy"]), "active");
+  assert.deepEqual(Array.from(activeOrder.filter(list => !isListArchived(list)), list => list.id), ["legacy", "active"]);
+  assert.deepEqual(Array.from(activeOrder.filter(isListArchived)), Array.from(archiveOrder.filter(isListArchived)));
+  assert.equal(reorderLists(activeOrder, new Set(["first"]), "active"), activeOrder);
 });

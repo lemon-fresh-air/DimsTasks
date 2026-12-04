@@ -73,7 +73,8 @@ function enableKeyboardReorder({ container, items, idOf, selectedIds, reorder })
 
 function enableListReordering({ container = els.mainMenuLists, onReorder, isSelectionMode, isSelected, onLongPress, onSelectOnly, getSelectedIds }) {
   let gesture = null;
-  const pointerTarget = container === els.mainMenuLists ? container : window;
+  // The list can render new rows after a long press. Keep tracking the pointer.
+  const pointerTarget = window;
 
   function capturePositions() {
     return new Map([...container.querySelectorAll("[data-list-id]")].map(item => [item.dataset.listId, item.getBoundingClientRect().top]));
@@ -107,12 +108,14 @@ function enableListReordering({ container = els.mainMenuLists, onReorder, isSele
 
   function updateInsertion(clientY) {
     const candidates = [...container.querySelectorAll('[data-list-kind="regular"]')]
-      .filter(item => !gesture.selectedIds.has(item.dataset.listId));
+      .filter(item => item.dataset.listArchived === gesture.item.dataset.listArchived
+        && !gesture.selectedIds.has(item.dataset.listId));
     const before = candidates.find(item => clientY < item.getBoundingClientRect().top + item.getBoundingClientRect().height / 2) || null;
     const beforeId = before?.dataset.listId || null;
     if (beforeId === gesture.lastBeforeId) return;
     const previous = capturePositions();
-    if (before) before.before(gesture.placeholder); else container.append(gesture.placeholder);
+    if (before) before.before(gesture.placeholder);
+    else if (candidates.length) candidates.at(-1).after(gesture.placeholder);
     gesture.lastBeforeId = beforeId;
     gesture.moved = true;
     animatePositions(previous);
@@ -123,9 +126,10 @@ function enableListReordering({ container = els.mainMenuLists, onReorder, isSele
     if (!isSelected(gesture.id)) onSelectOnly(gesture.id);
     gesture.item = container.querySelector(`[data-list-id="${CSS.escape(gesture.id)}"]`);
     if (!gesture.item) return;
-    const selectedIds = getSelectedIds();
+    const selection = getSelectedIds();
     const selectedItems = [...container.querySelectorAll('[data-list-kind="regular"]')]
-      .filter(item => selectedIds.has(item.dataset.listId));
+      .filter(item => item.dataset.listArchived === gesture.item.dataset.listArchived && selection.has(item.dataset.listId));
+    const selectedIds = new Set(selectedItems.map(item => item.dataset.listId));
     const rect = gesture.item.getBoundingClientRect();
     const placeholder = document.createElement("div");
     placeholder.className = "list-drag-placeholder";
@@ -223,7 +227,12 @@ function enableListReordering({ container = els.mainMenuLists, onReorder, isSele
   pointerTarget.addEventListener("pointerup", event => finish(event));
   pointerTarget.addEventListener("pointercancel", event => finish(event, true));
   enableKeyboardReorder({ container,
-    items: () => [...container.querySelectorAll('[data-list-kind="regular"]')],
+    items: () => {
+      const rows = [...container.querySelectorAll('[data-list-kind="regular"]')];
+      const groups = new Set(rows.filter(row => isSelected(row.dataset.listId)).map(row => row.dataset.listArchived));
+      if (groups.size !== 1) return [];
+      return rows.filter(row => groups.has(row.dataset.listArchived));
+    },
     idOf: item => item.dataset.listId, selectedIds: getSelectedIds,
     reorder: ({ selectedIds, before }) => onReorder({ selectedIds, beforeId: before?.dataset.listId || null, method: "keyboard" }) });
 }

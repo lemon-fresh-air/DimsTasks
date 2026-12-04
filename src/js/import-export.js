@@ -1,6 +1,7 @@
 const BACKUP_FORMAT = "local-first-pwa-backup";
 const APP_ID = "dims-tasks";
-const BACKUP_FORMAT_VERSION = 31;
+const BACKUP_FORMAT_VERSION = 32;
+const LIST_ARCHIVE_BACKUP_VERSION = 32;
 const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 
 function backupCounts(data) { return Object.fromEntries(STORE_NAMES.map(name => [name, data[name].length])); }
@@ -210,6 +211,15 @@ async function readBackup(file) {
   }
   else if (version === 2 && ["lists", "sections", "projects", "tasks"].every(name => Array.isArray(data?.[name]))) data = { ...data, settings: [] };
   validateBackupData(data, { strict: version >= 26 });
+  if (version >= LIST_ARCHIVE_BACKUP_VERSION) {
+    for (const list of data.lists) {
+      if (typeof list.isListArchived !== "boolean" || list.kind !== "regular" && list.isListArchived) {
+        throw new Error(`Некоректний стан архівації списку: ${list.id}`);
+      }
+    }
+  } else {
+    data = { ...data, lists: data.lists.map(list => ({ ...list, isListArchived: false })) };
+  }
   if (version < 26) data = normalizeOlderBackup(data);
   data = normalizeBackupTodayLayout(normalizeBackupProjectListSections(data));
   validateBackupData(data);
