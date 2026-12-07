@@ -19,7 +19,6 @@ function setPendingDate(value) {
   document.querySelector("#project-date-countdown").hidden = !editingProjectDate || !pendingDateValue;
   if (!pendingDateValue) pendingTimeValue = "";
   els.datePickerValue.textContent = value ? `${fullDateFormatter.format(dateFromValue(value))}${pendingTimeValue ? ` · ${pendingTimeValue}` : ""}` : "Без дати";
-  els.timePickerOpen.disabled = !pendingDateValue;
   els.timePickerClear.disabled = !pendingDateValue || !pendingTimeValue;
   els.timePickerLabel.textContent = pendingTimeValue || "Додати час";
   document.querySelectorAll("[data-date-shortcut]").forEach(button => {
@@ -65,19 +64,17 @@ function renderTimeDial({ preserveDisplay = false } = {}) {
 function updateDraftTimeInput(input, phase) {
   const maximum = phase === "hour" ? 23 : 59;
   const digits = input.value.replace(/\D/g, "").slice(0, 2);
-  input.value = digits;
-  if (!digits) return;
   const value = Math.min(Number(digits), maximum);
-  input.value = String(value);
+  const display = Number(digits) > maximum ? String(value) : digits;
+  if (input.value !== display) input.value = display;
+  if (!digits) return;
   timePickerPhase = phase;
   if (phase === "hour") draftTimeHour = value;
   else draftTimeMinute = value;
   renderTimeDial({ preserveDisplay: true });
   if (phase === "hour" && digits.length === 2) {
-    requestAnimationFrame(() => {
-      els.timeDisplayMinute.focus();
-      els.timeDisplayMinute.select();
-    });
+    els.timeDisplayMinute.focus();
+    activateTimeInput(els.timeDisplayMinute, "minute");
   }
 }
 
@@ -90,7 +87,6 @@ function normalizeDraftTimeInputs() {
 }
 
 function openTimeDialog() {
-  if (!pendingDateValue) return;
   const now = new Date();
   const roundedMinutes = Math.ceil(now.getMinutes() / 5) * 5;
   const [hour, minute] = pendingTimeValue ? pendingTimeValue.split(":").map(Number) : [(now.getHours() + (roundedMinutes === 60 ? 1 : 0)) % 24, roundedMinutes % 60];
@@ -123,7 +119,7 @@ async function closeTimeDialog({ restoreFocus = true, animate = false } = {}) {
 async function saveTimeDialog() {
   normalizeDraftTimeInputs();
   pendingTimeValue = `${String(draftTimeHour).padStart(2, "0")}:${String(draftTimeMinute).padStart(2, "0")}`;
-  setPendingDate(pendingDateValue);
+  setPendingDate(pendingDateValue || localDateValue());
   await closeTimeDialog({ restoreFocus: false, animate: true });
   await savePendingDateSelection();
 }

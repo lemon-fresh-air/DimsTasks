@@ -104,20 +104,39 @@ function reorderProjectBlock(records, selectedIds, beforeId, selectedOrder = nul
 function reorderProjects(records, movedId, beforeId) {
   return reorderProjectBlock(records, new Set([movedId]), beforeId);
 }
-function projectCountdown(dueDate, today) {
+const projectCountdownPluralRules = new Intl.PluralRules("uk");
+
+function projectCountdown(dueDate, today, dueTime, now = new Date()) {
   if (!dueDate || !today) return null;
   const toUtcDay = value => {
     const [year, month, day] = value.split("-").map(Number);
     return Date.UTC(year, month - 1, day);
   };
   const days = Math.round((toUtcDay(dueDate) - toUtcDay(today)) / 86400000);
+  if (dueTime && (days === 0 || days === 1)) {
+    const deadline = new Date(`${dueDate}T${dueTime}`);
+    const remainingHours = (deadline - now) / 3600000;
+    if (remainingHours <= 0) return { text: "Прострочено", overdue: true };
+    if (remainingHours < 1) return { text: "Лишилося менше години", overdue: false };
+    if (Number.isFinite(remainingHours)) {
+      const hours = Math.ceil(remainingHours);
+      const form = projectCountdownPluralRules.select(hours);
+      const unit = form === "one" ? "година" : form === "few" ? "години" : "годин";
+      const verb = form === "one" ? "Лишилася" : "Лишилося";
+      return { text: `${verb} ${hours} ${unit}`, overdue: false };
+    }
+  }
   if (days === 2) return { text: "Післязавтра", overdue: false };
   if (days === 1) return { text: "Завтра", overdue: false };
   if (days === 0) return { text: "Сьогодні", overdue: false };
   if (days === -1) return { text: "Вчора", overdue: true };
   if (days === -2) return { text: "Позавчора", overdue: true };
-  if (days < -2) return { text: `Прострочено на ${Math.abs(days)} днів`, overdue: true };
-  return { text: `Лишилося ${days} днів`, overdue: false };
+  const count = Math.abs(days);
+  const form = projectCountdownPluralRules.select(count);
+  const unit = form === "one" ? "день" : form === "few" ? "дні" : "днів";
+  if (days < 0) return { text: `Прострочено на ${count} ${unit}`, overdue: true };
+  const verb = form === "one" ? "Лишився" : "Лишилося";
+  return { text: `${verb} ${count} ${unit}`, overdue: false };
 }
 const TODAY_TASK_CREATION_MODES = ["sun", "date", "both"];
 function todayTaskDates(date, mode) {

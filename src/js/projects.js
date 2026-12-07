@@ -163,7 +163,8 @@ function renderProjectCard(project, container) {
   const card = projectEls.cardTemplate.content.firstElementChild.cloneNode(true);
   const steps = projectSteps(project.id);
   const completed = steps.filter(isTaskCompleted).length;
-  const countdown = project.dueDate ? projectCountdown(project.dueDate, localDateValue()) : null;
+  const now = new Date();
+  const countdown = projectCountdown(project.dueDate, localDateValue(now), project.dueTime, now);
   card.dataset.projectId = project.id;
   const selected = selectedProjectIds.has(project.id);
   card.classList.toggle("selected", selected);

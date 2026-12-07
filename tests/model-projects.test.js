@@ -392,11 +392,29 @@ test("project countdown uses inclusive calendar-day labels and marks past dates 
   assert.deepEqual({ ...projectCountdown("2026-10-15", "2026-10-15") }, { text: "Сьогодні", overdue: false });
   assert.deepEqual({ ...projectCountdown("2026-10-16", "2026-10-15") }, { text: "Завтра", overdue: false });
   assert.deepEqual({ ...projectCountdown("2026-10-17", "2026-10-15") }, { text: "Післязавтра", overdue: false });
-  assert.deepEqual({ ...projectCountdown("2026-10-18", "2026-10-15") }, { text: "Лишилося 3 днів", overdue: false });
+  assert.deepEqual({ ...projectCountdown("2026-10-18", "2026-10-15") }, { text: "Лишилося 3 дні", overdue: false });
+  assert.equal(projectCountdown("2026-10-19", "2026-10-15").text, "Лишилося 4 дні");
+  assert.equal(projectCountdown("2026-10-26", "2026-10-15").text, "Лишилося 11 днів");
+  assert.equal(projectCountdown("2026-11-05", "2026-10-15").text, "Лишився 21 день");
+  assert.equal(projectCountdown("2026-10-11", "2026-10-15").text, "Прострочено на 4 дні");
+  assert.equal(projectCountdown("2026-09-24", "2026-10-15").text, "Прострочено на 21 день");
   assert.deepEqual({ ...projectCountdown("2026-10-14", "2026-10-15") }, { text: "Вчора", overdue: true });
   assert.deepEqual({ ...projectCountdown("2026-10-13", "2026-10-15") }, { text: "Позавчора", overdue: true });
   assert.deepEqual({ ...projectCountdown("2026-10-10", "2026-10-15") }, { text: "Прострочено на 5 днів", overdue: true });
   assert.equal(createProject({ title: "legacy" }).showCountdown, false);
+});
+
+test("project countdown uses the local deadline time for today and tomorrow", () => {
+  const now = new Date(2026, 9, 15, 20, 0);
+  const today = "2026-10-15";
+  assert.equal(projectCountdown("2026-10-16", today, "00:15", now).text, "Лишилося 5 годин");
+  assert.equal(projectCountdown("2026-10-16", today, "17:00", now).text, "Лишилася 21 година");
+  assert.equal(projectCountdown(today, today, "22:00", now).text, "Лишилося 2 години");
+  assert.equal(projectCountdown(today, today, "21:00", now).text, "Лишилася 1 година");
+  assert.equal(projectCountdown(today, today, "20:01", now).text, "Лишилося менше години");
+  assert.deepEqual({ ...projectCountdown(today, today, "20:00", now) }, { text: "Прострочено", overdue: true });
+  assert.equal(projectCountdown("2026-10-17", today, "00:00", now).text, "Післязавтра");
+  assert.equal(projectCountdown("2026-10-14", today, "23:59", now).text, "Вчора");
 });
 
 test("project remembers a valid last list and legacy projects default safely", () => {
