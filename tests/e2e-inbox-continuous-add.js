@@ -25,6 +25,21 @@ const { openTestApp } = require("./e2e-helper");
     await inbox.click();
     await setContinuous(true);
     await add.click();
+    const dialog = modal.getByRole("dialog");
+    for (const height of [390, 844]) {
+      await page.setViewportSize({ width: 390, height });
+      await page.waitForFunction(expected => {
+        const box = document.querySelector("#quick-task-backdrop [role=dialog]").getBoundingClientRect();
+        return Math.abs(box.top) < 1 && Math.abs(box.bottom - expected) < 1;
+      }, height);
+      assert.ok((await description.boundingBox()).height > 100);
+      assert.deepEqual(await dialog.getByRole("button").allTextContents(), ["×", "Деталі", "Додати"]);
+    }
+    await page.click("#quick-task-cancel");
+    await modal.waitFor({ state: "hidden" });
+    const confirm = page.locator("#editor-save-confirm");
+    assert.equal(await confirm.isVisible(), false);
+    await add.click();
     await title.fill("Полити фікус");
     await description.fill("Увечері");
     await title.press("Enter");
@@ -39,14 +54,27 @@ const { openTestApp } = require("./e2e-helper");
     await page.waitForFunction(() => document.querySelector("#quick-task-title").value === "");
     await title.fill("Незбережена чернетка");
     await page.click("#quick-task-cancel");
+    await confirm.getByRole("button", { name: "Не зберігати" }).click();
+    await modal.waitFor({ state: "hidden" });
+
+    await add.click();
+    await description.fill("Опис із підтвердження");
+    await page.click("#quick-task-cancel");
+    await confirm.getByRole("button", { name: "Зберегти", exact: true }).click();
+    assert.equal(await modal.isVisible(), true);
+    assert.equal(await description.inputValue(), "Опис із підтвердження");
+    await title.fill("Збережено з підтвердження");
+    await page.click("#quick-task-cancel");
+    await confirm.getByRole("button", { name: "Зберегти", exact: true }).click();
     await modal.waitFor({ state: "hidden" });
 
     await page.reload();
     await inbox.click();
     const saved = await page.evaluate(() => taskDb.all());
-    assert.equal(saved.length, 3);
+    assert.equal(saved.length, 4);
+    assert.equal(saved.find(task => task.title === "Збережено з підтвердження").description, "Опис із підтвердження");
     assert.equal(saved.find(task => task.title === "Полити фікус").description, "Увечері");
-    assert.deepEqual(await rows.allTextContents(), ["Купити чай", "Забрати посилку", "Полити фікус"]);
+    assert.deepEqual(await rows.allTextContents(), ["Збережено з підтвердження", "Купити чай", "Забрати посилку", "Полити фікус"]);
     assert.equal(await page.evaluate(() => settingsDb.inboxContinuousAdd()), true);
 
     await page.click("#nav-today");

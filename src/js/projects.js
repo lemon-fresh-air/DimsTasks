@@ -944,7 +944,7 @@ function closeProjectActions({ focus = false } = {}) {
 }
 function syncProjectDialogViewport() {
   const viewport = window.visualViewport;
-  for (const dialog of [projectEls.sectionsDialog, projectEls.descriptionDialog, projectEls.sectionActionDialog, projectEls.newSectionDialog]) {
+  for (const dialog of [projectEls.sectionsDialog, projectEls.descriptionDialog, projectEls.sectionActionDialog, projectEls.newSectionDialog, editorSaveConfirm]) {
     dialog.style.setProperty("--project-dialog-top", `${viewport?.offsetTop || 0}px`);
     dialog.style.setProperty("--project-dialog-height", `${viewport?.height || window.innerHeight}px`);
     dialog.style.setProperty("--project-dialog-bottom", `${Math.max(0, window.innerHeight - (viewport?.height || window.innerHeight) - (viewport?.offsetTop || 0))}px`);
@@ -1853,9 +1853,16 @@ projectEls.newSectionForm.addEventListener("submit", async event => {
 });
 document.querySelector("#project-sections-close").addEventListener("click", closeProjectSections);
 projectEls.descriptionOpen.addEventListener("click", openProjectDescription);
-document.querySelector("#project-description-cancel").addEventListener("click", () => closeProjectDescription());
+function requestCloseProjectDescription() {
+  if (projectEls.description.value === projectDescriptionDraft) {
+    closeProjectDescription();
+    return;
+  }
+  confirmEditorSave("Зберегти зміни опису?", () => closeProjectDescription(true), closeProjectDescription);
+}
+document.querySelector("#project-description-cancel").addEventListener("click", requestCloseProjectDescription);
 document.querySelector("#project-description-done").addEventListener("click", () => closeProjectDescription(true));
-for (const [dialog, close] of [[projectEls.sectionsDialog, closeProjectSections], [projectEls.descriptionDialog, closeProjectDescription], [projectEls.newSectionDialog, closeNewProjectSection]]) {
+for (const [dialog, close] of [[projectEls.sectionsDialog, closeProjectSections], [projectEls.descriptionDialog, requestCloseProjectDescription], [projectEls.newSectionDialog, closeNewProjectSection]]) {
   dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
   dialog.addEventListener("click", event => {
     const rect = dialog.getBoundingClientRect();

@@ -14,6 +14,7 @@ const { openTestApp } = require("./e2e-helper");
     await page.locator("#task-list .list-section-add").click();
     await page.fill("#quick-task-title", "Скасований");
     await page.click("#quick-task-cancel");
+    await page.click("#editor-save-confirm [value=discard]");
     assert.equal(await page.locator("#quick-task-backdrop").isVisible(), false);
     await page.locator("#task-list .list-section-add").click();
     await page.fill("#quick-task-title", "Завдання в секції");

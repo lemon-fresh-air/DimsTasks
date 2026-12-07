@@ -195,14 +195,19 @@ const diagnostics = (() => {
       list: "list", project: "project", section: "section", group: "group", beforeTask: "task", beforeList: "list", beforeProject: "project", beforeGroup: "group" })) {
       if (Object.hasOwn(fields, field)) result[field] = alias(kind, fields[field]);
     }
-    for (const field of ["count", "position", "previousPosition", "nextPosition", "width", "height"]) {
+    for (const field of ["count", "position", "previousPosition", "nextPosition", "width", "height",
+      "titleWidth", "titleHeight", "titleTop", "titleScroll", "titleScrollHeight",
+      "rowWidth", "rowHeight", "rowTop", "editorScroll", "headerBottom", "viewportHeight", "viewportTop"]) {
       if (Number.isSafeInteger(fields[field])) result[field] = fields[field];
     }
-    for (const field of ["present", "filterActive", "standalone", "reload", "active", "completed", "lists", "projects", "settings"]) {
+    for (const field of ["present", "filterActive", "standalone", "reload", "active", "completed", "lists", "projects", "settings",
+      "titleFocused", "titleHasText", "titleVisible", "descriptionEditing", "descriptionOverlayVisible"]) {
       if (typeof fields[field] === "boolean") result[field] = fields[field];
     }
     if (["all", "task", "project", "list"].includes(fields.filter)) result.filter = fields.filter;
     if (["merge", "replace", "keyboard", "drag"].includes(fields.method)) result.method = fields.method;
+    if (["open", "focus", "input", "viewport_resize", "description_open", "description_close"].includes(fields.titleTrigger)) result.titleTrigger = fields.titleTrigger;
+    if (["title", "row", "header", "description_overlay", "other", "outside"].includes(fields.titleHit)) result.titleHit = fields.titleHit;
     if (Number.isSafeInteger(fields.parent)) result.parent = fields.parent;
     if (Array.isArray(fields.stores)) result.stores = fields.stores.filter(name =>
       ["tasks", "lists", "sections", "projects", "settings"].includes(name)).slice(0, 5);
@@ -224,7 +229,7 @@ const diagnostics = (() => {
     try {
       syncPreference();
       if (!preference.hours || (op && op.epoch !== preference.epoch) ||
-        (!op && event !== "error" && event !== "session.started")) return;
+        (!op && !["error", "session.started", "task.title_state"].includes(event))) return;
       const entry = { time: Date.now(), seq: ++sequence, session, event, op: op?.id ?? null,
         action: op?.action ?? null, screen: screen(), details: details(fields) };
       const sizeOf = item => encoder.encode(JSON.stringify(item)).length + 1;

@@ -295,6 +295,22 @@ function updateDesktopSaveState() {
 }
 
 let editorCloseTimer;
+let taskEditorSession = 0;
+
+const editorSaveConfirm = document.querySelector("#editor-save-confirm");
+
+function confirmEditorSave(question, save, discard) {
+  if (editorSaveConfirm.open) return;
+  editorSaveConfirm.querySelector("h2").textContent = question;
+  editorSaveConfirm.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    editorSaveConfirm.close();
+    if (event.submitter.value === "save") save();
+    else discard();
+  };
+  syncProjectDialogViewport();
+  editorSaveConfirm.showModal();
+}
 let menuCloseTimer;
 let settingsCloseTimer;
 let settingsOpenFrame;
@@ -1190,6 +1206,7 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
 }
 
 function showTaskEditor() {
+  taskEditorSession++;
   clearTimeout(editorCloseTimer);
   els.shell.hidden = true;
   els.editor.hidden = false;
@@ -1256,6 +1273,48 @@ function resizeTaskTitle() {
   if (!els.input.dataset.multilinePaste) els.input.scrollTop = 0;
 }
 
+let lastTaskTitleState;
+
+function recordTaskTitleState(trigger) {
+  if (!diagnostics.hours() || els.editor.hidden || els.editor.classList.contains("is-closing")) return;
+
+  const row = els.input.closest(".task-title-row");
+  const header = els.editor.querySelector(".task-editor-header");
+  const overlay = els.editor.querySelector("#description-edit-overlay");
+  const titleBox = els.input.getBoundingClientRect();
+  const rowBox = row.getBoundingClientRect();
+  const hit = titleBox.width && titleBox.height
+    ? document.elementFromPoint(titleBox.left + titleBox.width / 2, titleBox.top + titleBox.height / 2)
+    : null;
+  const viewport = window.visualViewport;
+  const state = {
+    task: els.editor.dataset.taskId,
+    titleHasText: Boolean(els.input.value.trim()),
+    titleFocused: document.activeElement === els.input,
+    titleVisible: els.input.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }),
+    titleHit: !hit ? "outside" : hit === els.input ? "title" : row.contains(hit) ? "row"
+      : header.contains(hit) ? "header" : overlay.contains(hit) ? "description_overlay" : "other",
+    titleWidth: Math.round(titleBox.width),
+    titleHeight: Math.round(titleBox.height),
+    titleTop: Math.round(titleBox.top),
+    titleScroll: Math.round(els.input.scrollTop),
+    titleScrollHeight: els.input.scrollHeight,
+    rowWidth: Math.round(rowBox.width),
+    rowHeight: Math.round(rowBox.height),
+    rowTop: Math.round(rowBox.top),
+    headerBottom: Math.round(header.getBoundingClientRect().bottom),
+    editorScroll: Math.round(els.editor.scrollTop),
+    viewportTop: Math.round(viewport?.offsetTop ?? 0),
+    viewportHeight: Math.round(viewport?.height ?? window.innerHeight),
+    descriptionEditing: els.editor.classList.contains("description-edit-mode"),
+    descriptionOverlayVisible: !overlay.hidden
+  };
+  const fingerprint = JSON.stringify(state);
+  if (["input", "viewport_resize"].includes(trigger) && fingerprint === lastTaskTitleState) return;
+  lastTaskTitleState = fingerprint;
+  diagnostics.capture("task.title_state", null, { ...state, titleTrigger: trigger });
+}
+
 function openNewTaskEditor(listId, originListId = listId) {
   diagnostics.start("navigation.new_task", { list: listId });
   els.editor.classList.remove("detail-mode");
@@ -1291,7 +1350,12 @@ function openNewTaskEditor(listId, originListId = listId) {
   applyDateTone(els.datePickerOpen, els.date.value, els.time.value);
   rememberEditorState();
   showTaskEditor();
-  requestAnimationFrame(() => { resizeTaskTitle(); resizeDescription(); els.input.focus(); });
+  requestAnimationFrame(() => {
+    resizeTaskTitle();
+    resizeDescription();
+    els.input.focus();
+    recordTaskTitleState("open");
+  });
 }
 
 function openTaskDetails(task) {
@@ -1359,5 +1423,6 @@ function openTaskDetails(task) {
   requestAnimationFrame(() => {
     resizeTaskTitle();
     resizeDescription();
+    recordTaskTitleState("open");
   });
 }

@@ -138,29 +138,36 @@
     <button id="day-change-confirm" type="button">Оновити</button>
   </section>
 </div>
-<div id="quick-task-backdrop" class="project-delete-dialog-backdrop" hidden>
+<div id="quick-task-backdrop" class="project-delete-dialog-backdrop editor-modal-backdrop" hidden>
   <section class="quick-task-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-task-heading">
     <form id="quick-task-form" autocomplete="off">
-      <h2 id="quick-task-heading">Нове завдання</h2>
+      <header class="editor-modal-header"><h2 id="quick-task-heading">Нове завдання</h2><button id="quick-task-cancel" class="editor-modal-close" type="button" aria-label="Закрити">×</button></header>
       <label for="quick-task-title">Назва</label>
       <textarea id="quick-task-title" rows="1" autocomplete="off" inputmode="text" enterkeyhint="done" required></textarea>
       <label for="quick-task-description">Опис</label>
       <textarea id="quick-task-description" rows="3"></textarea>
-      <div class="quick-task-actions"><button id="quick-task-details" type="button" hidden>Деталі</button><button id="quick-task-cancel" type="button">Скасувати</button><button type="submit">Додати</button></div>
+      <div class="quick-task-actions"><button id="quick-task-details" type="button" hidden>Деталі</button><button type="submit">Додати</button></div>
     </form>
   </section>
 </div>
-<div id="quick-checklist-backdrop" class="project-delete-dialog-backdrop" hidden>
+<dialog id="editor-save-confirm" class="project-settings-dialog" aria-labelledby="editor-save-question">
+  <h2 id="editor-save-question"></h2>
+  <form method="dialog">
+    <button type="submit" value="discard">Не зберігати</button>
+    <button class="primary-action" type="submit" value="save">Зберегти</button>
+  </form>
+</dialog>
+<div id="quick-checklist-backdrop" class="project-delete-dialog-backdrop editor-modal-backdrop" hidden>
   <section class="quick-task-dialog" role="dialog" aria-modal="true" aria-labelledby="quick-checklist-heading">
     <form id="quick-checklist-form" autocomplete="off">
-      <h2 id="quick-checklist-heading">Новий пункт чекліста</h2>
+      <header class="editor-modal-header"><h2 id="quick-checklist-heading">Новий пункт чекліста</h2><button id="quick-checklist-cancel" class="editor-modal-close" type="button" aria-label="Закрити">×</button></header>
       <label for="quick-checklist-title">Пункт</label>
       <input id="quick-checklist-title" maxlength="200" required>
       <label for="quick-checklist-search">Завдання з чеклістом</label>
       <input id="quick-checklist-search" type="search" placeholder="Пошук завдання" autocomplete="off">
       <div id="quick-checklist-tasks" class="task-merge-results" role="listbox" aria-label="Завдання з чеклістом"></div>
       <p id="quick-checklist-empty" hidden>Немає незавершених завдань із чеклістом. Створіть чекліст у завданні, щоб додавати сюди пункти.</p>
-      <div class="quick-task-actions"><button id="quick-checklist-cancel" type="button">Скасувати</button><button id="quick-checklist-save" type="submit">Додати</button></div>
+      <div class="quick-task-actions"><button id="quick-checklist-save" type="submit">Додати</button></div>
     </form>
   </section>
 </div>
@@ -489,7 +496,7 @@
       <div class="project-fields">
       <label>Назва<input id="project-title" maxlength="100" autocomplete="off"></label>
       <div class="project-description-field"><div class="rich-description-heading"><span>Опис</span><details class="project-copy-menu"><summary aria-label="Копіювати опис проєкту"><span class="description-icon" aria-hidden="true"></span></summary><div><button type="button" data-rich-copy="description" data-rich-target="project-description"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-copy"/></svg><span>Копіювати опис</span></button><button id="project-copy-title-description" type="button" data-rich-copy="title-description" data-rich-target="project-description"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-copy"/></svg><span>Копіювати опис із назвою</span></button></div></details></div><button id="project-description-open" class="project-description-preview" type="button" aria-haspopup="dialog">Додати опис…</button></div>
-      <dialog id="project-description-dialog" class="project-settings-dialog" aria-labelledby="project-description-heading"><header><h3 id="project-description-heading">Опис проєкту</h3><button id="project-description-cancel" type="button">Скасувати</button></header><div class="rich-description-shell"><div id="project-description" class="rich-description" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Опис проєкту" data-placeholder="Додаткові нотатки (необов’язково)"></div><div class="rich-toolbar" role="toolbar" aria-label="Форматування опису проєкту"><button type="button" data-rich-command="bold" aria-label="Жирний">Ж</button><button type="button" data-rich-command="italic" aria-label="Курсив"><i>К</i></button><button type="button" data-rich-command="underline" aria-label="Підкреслення"><u>П</u></button><button type="button" data-rich-command="insertUnorderedList" aria-label="Маркований список">• ≡</button><button type="button" data-rich-command="insertOrderedList" aria-label="Нумерований список">1. ≡</button><button type="button" data-rich-command="link" aria-label="Додати посилання"><span class="rich-external-icon" aria-hidden="true"></span></button></div></div><button id="project-description-done" class="primary-action" type="button">Готово</button></dialog>
+      <dialog id="project-description-dialog" class="project-settings-dialog" aria-labelledby="project-description-heading"><header><h3 id="project-description-heading">Опис проєкту</h3><button id="project-description-cancel" class="editor-modal-close" type="button" aria-label="Закрити">×</button></header><div class="rich-description-shell"><div id="project-description" class="rich-description" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Опис проєкту" data-placeholder="Додаткові нотатки (необов’язково)"></div><div class="rich-toolbar" role="toolbar" aria-label="Форматування опису проєкту"><button type="button" data-rich-command="bold" aria-label="Жирний">Ж</button><button type="button" data-rich-command="italic" aria-label="Курсив"><i>К</i></button><button type="button" data-rich-command="underline" aria-label="Підкреслення"><u>П</u></button><button type="button" data-rich-command="insertUnorderedList" aria-label="Маркований список">• ≡</button><button type="button" data-rich-command="insertOrderedList" aria-label="Нумерований список">1. ≡</button><button type="button" data-rich-command="link" aria-label="Додати посилання"><span class="rich-external-icon" aria-hidden="true"></span></button></div></div><button id="project-description-done" class="primary-action" type="button">Готово</button></dialog>
 
 
       <div class="project-deadline"><span class="project-deadline-label">Термін</span><div class="project-deadline-controls"><button id="project-date-picker-open" class="meta-chip date-chip" type="button" aria-haspopup="dialog"><span class="calendar-icon" aria-hidden="true"></span><span id="project-date-label">Без дати</span></button></div><small id="project-countdown" class="project-countdown" hidden></small><input id="project-due-date" type="hidden"><input id="project-due-time" type="hidden"></div>
@@ -538,6 +545,7 @@
   </header>
   <div id="description-edit-overlay" class="description-edit-overlay" hidden></div>
   <form id="task-form" class="task-editor-form">
+    <header class="editor-modal-header description-edit-header"><h2>Опис завдання</h2><button id="description-edit-back" class="editor-modal-close" type="button" aria-label="Закрити">×</button></header>
     <div class="task-title-row">
       <button id="detail-toggle" class="toggle detail-toggle" type="button" aria-label="Позначити виконаною" hidden><span>✓</span></button>
       <label class="sr-only" for="task-title">Назва завдання</label>
@@ -551,7 +559,7 @@
       </div>
       <div class="rich-description-shell"><div id="task-description" class="rich-description" role="region" aria-label="Опис завдання" data-placeholder="Додати опис…"></div><div class="rich-toolbar" role="toolbar" aria-label="Форматування опису завдання"><button type="button" data-rich-command="checklist" aria-label="Додати чекліст"><span class="checklist-icon" aria-hidden="true">☑</span></button><button type="button" data-rich-command="bold" aria-label="Жирний">Ж</button><button type="button" data-rich-command="italic" aria-label="Курсив"><i>К</i></button><button type="button" data-rich-command="underline" aria-label="Підкреслення"><u>П</u></button><button type="button" data-rich-command="link" aria-label="Додати посилання"><span class="rich-external-icon" aria-hidden="true"></span></button></div></div>
     </div>
-    <div class="description-edit-actions"><button id="description-edit-back" type="button">Скасувати</button><button id="description-edit-save" type="button">Зберегти</button></div>
+    <div class="description-edit-actions"><button id="description-edit-save" type="button">Зберегти</button></div>
     <details id="task-saved-steps" hidden><summary id="task-saved-steps-title"></summary><ol id="task-saved-steps-list"></ol></details>
     <div class="composer-actions">
       <button id="date-picker-open" class="meta-chip date-chip" type="button" aria-haspopup="dialog"><span class="calendar-icon" aria-hidden="true"></span><span id="date-label">Сьогодні</span></button>
@@ -584,7 +592,7 @@
       <button id="desktop-save-task" class="desktop-save-task" type="button" disabled>Зберегти</button>
     </div>
   </form>
-  <div id="description-save-confirm" class="description-save-confirm" hidden><section role="dialog" aria-modal="true" aria-labelledby="description-save-question"><h2 id="description-save-question">Зберегти зміни опису?</h2><div><button id="description-save-no" type="button">Ні</button><button id="description-save-yes" type="button">Так</button></div></section></div>
+  <div id="description-save-confirm" class="description-save-confirm" hidden><section role="dialog" aria-modal="true" aria-labelledby="description-save-question"><h2 id="description-save-question">Зберегти зміни опису?</h2><div><button id="description-save-no" type="button">Не зберігати</button><button id="description-save-yes" type="button">Зберегти</button></div></section></div>
 </section>
 <div id="upcoming-calendar-backdrop" class="date-picker-backdrop" hidden><section id="upcoming-calendar" class="date-picker" role="dialog" aria-modal="true" aria-labelledby="upcoming-calendar-title" tabindex="-1"><div class="sheet-handle" aria-hidden="true"></div><header class="upcoming-calendar-header"><button id="upcoming-calendar-cancel" type="button">Скасувати</button><h2 id="upcoming-calendar-title">Виберіть дату</h2><button id="upcoming-calendar-today" type="button">Сьогодні</button></header><div class="calendar-panel"><div class="calendar-toolbar"><button id="upcoming-calendar-previous" type="button" aria-label="Попередній місяць">‹</button><h3 id="upcoming-calendar-month"></h3><button id="upcoming-calendar-next" type="button" aria-label="Наступний місяць">›</button></div><div class="calendar-weekdays" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Нд</span></div><div id="upcoming-calendar-grid" class="calendar-grid" role="grid" aria-label="Календар Скоро"></div></div></section></div>
 <div id="date-picker-backdrop" class="date-picker-backdrop" hidden>

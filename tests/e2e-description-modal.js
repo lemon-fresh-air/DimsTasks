@@ -7,6 +7,14 @@ const { openTestApp } = require("./e2e-helper");
     await page.openFullTaskEditor();
     await page.fill("#task-title", "Тест опису");
     await page.click("#task-description-edit");
+    await page.locator("#task-description").fill("Скасований новий опис");
+    await page.click("#description-edit-back");
+    await page.click("#description-save-no");
+    assert.equal(await page.locator("#task-description").evaluate(element => element.value), "");
+    assert.equal(await page.locator("#task-title").inputValue(), "Тест опису");
+    assert.equal(await page.locator("#task-title").isVisible(), true);
+
+    await page.click("#task-description-edit");
     await page.locator(".description-edit-mode").waitFor();
     assert.equal(await page.locator(".description-edit-snapshot .task-title-row").isVisible(), true);
     assert.equal(await page.locator(".description-edit-mode .task-editor-header").isVisible(), true);
@@ -19,10 +27,52 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(await page.locator("#task-description").innerText(), "Перший опис");
     assert.ok(await page.locator("#task-description").evaluate(element => element.clientHeight < 60));
 
-    await page.click("#task-description-edit");
-    await page.locator("#task-description").fill("Скасований опис");
-    await page.click("#description-edit-back");
-    assert.equal(await page.locator("#task-description").innerText(), "Перший опис");
+    const title = page.locator("#task-title");
+    const draft = "Незбережена назва завдання ".repeat(6).trim();
+    for (const closeWithEscape of [false, true]) {
+      await title.fill(draft);
+      await page.click("#task-description-edit");
+      await title.fill("Скасована назва");
+      await page.locator("#task-description").fill("Скасований опис");
+      if (closeWithEscape) {
+        await page.locator("#task-description").press("Escape");
+      } else {
+        await page.click("#description-edit-back");
+      }
+      await page.locator("#description-save-no").waitFor();
+      const measurements = await page.evaluate(async selector => {
+        const originalResize = resizeTaskTitle;
+        const measurements = [];
+        resizeTaskTitle = () => {
+          const modal = els.editor.classList.contains("description-edit-mode");
+          const snapshot = Boolean(els.editor.querySelector(".description-edit-snapshot"));
+          originalResize();
+          measurements.push({ modal, snapshot, height: els.input.style.height });
+        };
+        try {
+          document.querySelector(selector).click();
+          await new Promise(requestAnimationFrame);
+          return measurements;
+        } finally {
+          resizeTaskTitle = originalResize;
+        }
+      }, "#description-save-no");
+      const visibleTitle = await title.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+          document.elementFromPoint(box.left + 8, box.top + 8) === element;
+      });
+      assert.equal(visibleTitle, true, "Назва доступна й не перекрита");
+      assert.equal(await title.inputValue(), draft);
+      assert.equal(await page.locator("#task-description").innerText(), "Перший опис");
+      assert.deepEqual(measurements.map(({ modal, snapshot }) => ({ modal, snapshot })), [
+        { modal: false, snapshot: false }
+      ], JSON.stringify(measurements));
+      await title.press("Control+End");
+      await title.press("!");
+      assert.equal(await title.inputValue(), draft + "!");
+      await title.fill("Тест опису");
+    }
 
     await page.click("#task-description-edit");
     await page.locator("#task-description").fill("Другий опис");
@@ -103,6 +153,41 @@ ${longDescription}`);
     await page.reload({ waitUntil: "networkidle" });
     await page.locator("#task-list .task-open").first().click();
     await page.locator("#task-description ul li").getByText("Пункт").waitFor();
+
+    for (const next of ["reopen", "switch"]) {
+      await page.click("#task-description-edit");
+      await page.locator("#task-description").fill("Скасована зміна");
+      const staleMeasurements = await page.evaluate(async next => {
+        const originalResize = resizeTaskTitle;
+        let measurements = 0;
+        resizeTaskTitle = () => { measurements++; originalResize(); };
+        try {
+          document.querySelector("#description-edit-back").click();
+          document.querySelector("#description-save-no").click();
+          const beforeNextModalFrame = new Promise(requestAnimationFrame);
+          if (next === "reopen") {
+            document.querySelector("#task-description-edit").click();
+          } else {
+            const task = tasks.find(task => task.id === els.editor.dataset.taskId);
+            openTaskDetails({ ...task, id: crypto.randomUUID(), title: "Інше завдання" });
+          }
+          measurements = 0;
+          await beforeNextModalFrame;
+          return measurements;
+        } finally {
+          resizeTaskTitle = originalResize;
+        }
+      }, next);
+      assert.equal(staleMeasurements, 0);
+      if (next === "reopen") {
+        await page.locator(".description-edit-mode").waitFor();
+        await page.locator("#task-description ul li").getByText("Пункт").waitFor();
+        await page.click("#description-edit-back");
+      } else {
+        assert.equal(await title.inputValue(), "Інше завдання");
+        assert.equal(await title.isVisible(), true);
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("description modal: pass");
   } finally { await browser.close(); }

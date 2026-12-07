@@ -2331,6 +2331,7 @@ const quickChecklist = {
   empty: document.querySelector("#quick-checklist-empty"),
   save: document.querySelector("#quick-checklist-save")
 };
+let quickChecklistSaving = false;
 function closeQuickChecklist() {
   quickChecklist.backdrop.hidden = true;
   quickChecklist.form.reset();
@@ -2434,23 +2435,45 @@ document.addEventListener("pointerdown", event => {
 fabCreateMenu.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); closeFabCreateMenu({ restoreFocus: true }); }
 });
-document.querySelector("#quick-checklist-cancel").addEventListener("click", closeQuickChecklist);
-quickChecklist.backdrop.addEventListener("click", event => { if (event.target === quickChecklist.backdrop) closeQuickChecklist(); });
-quickChecklist.backdrop.addEventListener("keydown", event => { if (event.key === "Escape") closeQuickChecklist(); });
+function requestCloseQuickChecklist() {
+  if (quickChecklistSaving) return;
+  if (!quickChecklist.title.value.trim()) {
+    closeQuickChecklist();
+    return;
+  }
+  confirmEditorSave("Додати введений пункт чекліста?", () => {
+    if (!quickChecklist.results.dataset.selectedId) {
+      quickChecklist.search.focus();
+      toast("Виберіть завдання з чеклістом");
+      return;
+    }
+    quickChecklist.form.requestSubmit(quickChecklist.save);
+  }, closeQuickChecklist);
+}
+document.querySelector("#quick-checklist-cancel").addEventListener("click", requestCloseQuickChecklist);
+quickChecklist.backdrop.addEventListener("click", event => { if (event.target === quickChecklist.backdrop) requestCloseQuickChecklist(); });
+quickChecklist.backdrop.addEventListener("keydown", event => {
+  if (event.key === "Escape") { event.preventDefault(); requestCloseQuickChecklist(); }
+});
 quickChecklist.form.addEventListener("submit", async event => {
   event.preventDefault();
+  if (quickChecklistSaving) return;
   const diagnosticOp = diagnostics.start("task.quick_checklist", { task: quickChecklist.results.dataset.selectedId });
   const title = quickChecklist.title.value.trim();
   const task = checklistTasks().find(item => item.id === quickChecklist.results.dataset.selectedId);
   if (!title || !task) { diagnostics.capture("operation.rejected", diagnosticOp); return; }
   const description = `${task.description.trimEnd()}\n- [ ] ${title.replaceAll("\n", " ")}`;
+  quickChecklistSaving = true;
   quickChecklist.save.disabled = true;
   try {
     await diagnostics.bind(diagnosticOp, taskDb.put)({ ...task, description, updatedAt: new Date().toISOString() });
     closeQuickChecklist();
     await refresh();
     toast("Пункт додано");
-  } finally { quickChecklist.save.disabled = false; }
+  } finally {
+    quickChecklistSaving = false;
+    quickChecklist.save.disabled = !quickChecklist.results.dataset.selectedId;
+  }
 });
 els.navToday.addEventListener("click", () => openList(TODAY_LIST_ID));
 els.navInbox.addEventListener("click", () => openList(INBOX_LIST_ID));
@@ -3253,27 +3276,34 @@ document.addEventListener("pointerdown", event => {
 const descriptionEditOverlay = document.querySelector("#description-edit-overlay");
 const descriptionSaveConfirm = document.querySelector("#description-save-confirm");
 let descriptionEditSnapshot = null;
+let descriptionEditSession = 0;
 function syncDescriptionViewport() {
   if (!els.editor.classList.contains("description-edit-mode")) return;
   const viewport = window.visualViewport;
-  els.form.style.setProperty("--description-viewport-top", `${viewport?.offsetTop || 0}px`);
-  els.form.style.setProperty("--description-viewport-height", `${viewport?.height || window.innerHeight}px`);
+  els.editor.style.setProperty("--description-viewport-top", `${viewport?.offsetTop || 0}px`);
+  els.editor.style.setProperty("--description-viewport-height", `${viewport?.height || window.innerHeight}px`);
 }
-window.visualViewport?.addEventListener("resize", syncDescriptionViewport);
+window.visualViewport?.addEventListener("resize", () => {
+  syncDescriptionViewport();
+  recordTaskTitleState("viewport_resize");
+});
 window.visualViewport?.addEventListener("scroll", syncDescriptionViewport);
+window.addEventListener("resize", syncDescriptionViewport);
 function closeDescriptionEdit({ discard = false } = {}) {
-  if (discard && descriptionEditSnapshot) {
+  const restoreTitleSize = discard && descriptionEditSnapshot !== null;
+  const editorSession = taskEditorSession;
+  const descriptionSession = descriptionEditSession;
+  if (restoreTitleSize) {
     els.input.value = descriptionEditSnapshot.title;
     els.description.value = descriptionEditSnapshot.description;
-    resizeTaskTitle();
     updateDesktopSaveState();
   }
   descriptionEditSnapshot = null;
   descriptionSaveConfirm.hidden = true;
   descriptionEditOverlay.hidden = true;
   els.editor.classList.remove("description-edit-mode");
-  els.form.style.removeProperty("--description-viewport-top");
-  els.form.style.removeProperty("--description-viewport-height");
+  els.editor.style.removeProperty("--description-viewport-top");
+  els.editor.style.removeProperty("--description-viewport-height");
   els.editor.querySelector(".description-edit-snapshot")?.remove();
   resizeDescription();
   els.form.removeAttribute("role");
@@ -3283,6 +3313,13 @@ function closeDescriptionEdit({ discard = false } = {}) {
   els.description.setAttribute("role", "region");
   els.description.removeAttribute("aria-multiline");
   taskDescriptionEdit.focus({ preventScroll: true });
+  requestAnimationFrame(() => {
+    if (restoreTitleSize && editorSession === taskEditorSession && descriptionSession === descriptionEditSession &&
+        !els.editor.hidden && !els.editor.classList.contains("is-closing")) {
+      resizeTaskTitle();
+    }
+    recordTaskTitleState("description_close");
+  });
 }
 async function saveDescriptionEdit() {
   const diagnosticOp = diagnostics.start("task.edit_description");
@@ -3300,6 +3337,7 @@ async function saveDescriptionEdit() {
 }
 function openDescriptionEdit() {
   if (els.editor.hidden || els.editor.classList.contains("description-edit-mode")) return;
+  descriptionEditSession++;
   descriptionEditSnapshot = { title: els.input.value, description: els.description.value };
   const background = els.form.cloneNode(true);
   background.classList.add("description-edit-snapshot");
@@ -3321,7 +3359,10 @@ function openDescriptionEdit() {
   els.description.setAttribute("role", "textbox");
   els.description.setAttribute("aria-multiline", "true");
   els.description.focus({ preventScroll: true });
-  requestAnimationFrame(resizeTaskTitle);
+  requestAnimationFrame(() => {
+    resizeTaskTitle();
+    recordTaskTitleState("description_open");
+  });
 }
 taskDescriptionEdit.addEventListener("click", openDescriptionEdit);
 taskDescriptionToggle.addEventListener("click", () => {
@@ -3329,19 +3370,25 @@ taskDescriptionToggle.addEventListener("click", () => {
   taskDescriptionToggle.setAttribute("aria-expanded", String(!expanded));
   resizeDescription();
 });
-document.querySelector("#description-edit-back").addEventListener("click", () => closeDescriptionEdit({ discard: true }));
-document.querySelector("#description-edit-save").addEventListener("click", saveDescriptionEdit);
-descriptionEditOverlay.addEventListener("click", () => {
+function requestCloseDescriptionEdit() {
+  if (!descriptionEditSnapshot) return;
+  if (els.input.value === descriptionEditSnapshot.title && els.description.value === descriptionEditSnapshot.description) {
+    closeDescriptionEdit({ discard: true });
+    return;
+  }
   descriptionSaveConfirm.hidden = false;
   document.querySelector("#description-save-no").focus();
-});
+}
+document.querySelector("#description-edit-back").addEventListener("click", requestCloseDescriptionEdit);
+document.querySelector("#description-edit-save").addEventListener("click", saveDescriptionEdit);
+descriptionEditOverlay.addEventListener("click", requestCloseDescriptionEdit);
 document.querySelector("#description-save-no").addEventListener("click", () => closeDescriptionEdit({ discard: true }));
 document.querySelector("#description-save-yes").addEventListener("click", saveDescriptionEdit);
 descriptionSaveConfirm.addEventListener("click", event => { if (event.target === descriptionSaveConfirm) descriptionSaveConfirm.hidden = true; });
 els.editor.addEventListener("keydown", event => {
   if (event.key !== "Escape" || !els.editor.classList.contains("description-edit-mode")) return;
   event.preventDefault();
-  if (descriptionSaveConfirm.hidden) { descriptionSaveConfirm.hidden = false; document.querySelector("#description-save-no").focus(); }
+  if (descriptionSaveConfirm.hidden) requestCloseDescriptionEdit();
   else descriptionSaveConfirm.hidden = true;
 });
 els.desktopSaveTask.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }));
@@ -3554,7 +3601,12 @@ els.timeDialOptions.addEventListener("click", event => {
   }
   renderTimeDial();
 });
-els.input.addEventListener("input", () => { resizeTaskTitle(); updateDesktopSaveState(); });
+els.input.addEventListener("focus", () => requestAnimationFrame(() => recordTaskTitleState("focus")));
+els.input.addEventListener("input", () => {
+  resizeTaskTitle();
+  updateDesktopSaveState();
+  recordTaskTitleState("input");
+});
 els.description.addEventListener("input", () => { resizeDescription(); updateDesktopSaveState(); });
 els.taskListTrigger.addEventListener("click", () => {
   if (els.taskListOptions.hidden) { renderTaskListOptions(lists); openTaskListDropdown(); }
@@ -3684,13 +3736,26 @@ els.quickTaskDetails.addEventListener("click", () => {
   if (title.includes("\n")) els.input.dataset.multilinePaste = "true";
   updateDesktopSaveState();
 });
-els.quickTaskCancel.addEventListener("click", () => {
+function discardQuickTask() {
   diagnostics.capture("operation.cancelled", diagnostics.start("task.quick_create"));
   closeQuickTask();
-});
-els.quickTaskBackdrop.addEventListener("click", event => { if (event.target === els.quickTaskBackdrop) closeQuickTask(); });
+}
+function requestCloseQuickTask() {
+  if (taskCreationPending) return;
+  if (!els.quickTaskTitle.value.trim() && !els.quickTaskDescription.value.trim()) {
+    discardQuickTask();
+    return;
+  }
+  confirmEditorSave("Зберегти нове завдання?", () => {
+    if (els.quickTaskForm.reportValidity()) {
+      createFromTaskTitle(els.quickTaskTitle, titles => saveQuickTasks(titles, { closeAfterSave: true }));
+    }
+  }, discardQuickTask);
+}
+els.quickTaskCancel.addEventListener("click", requestCloseQuickTask);
+els.quickTaskBackdrop.addEventListener("click", event => { if (event.target === els.quickTaskBackdrop) requestCloseQuickTask(); });
 els.quickTaskForm.addEventListener("keydown", event => {
-  if (event.key === "Escape") { event.preventDefault(); closeQuickTask(); }
+  if (event.key === "Escape") { event.preventDefault(); requestCloseQuickTask(); }
   if (event.key === "Enter" && !event.isComposing && event.target === els.quickTaskTitle) {
     if (event.shiftKey) return;
     event.preventDefault();
@@ -3704,7 +3769,7 @@ els.quickTaskForm.addEventListener("submit", event => {
   createFromTaskTitle(els.quickTaskTitle, saveQuickTasks);
 });
 
-async function saveQuickTasks(titles) {
+async function saveQuickTasks(titles, { closeAfterSave = false } = {}) {
   const diagnosticOp = diagnostics.start("task.quick_create");
   const target = quickTaskTarget;
   if (!target) return false;
@@ -3757,7 +3822,7 @@ async function saveQuickTasks(titles) {
     toast("Не вдалося додати завдання");
     return false;
   } finally { submit.disabled = false; }
-  const continueInInbox = target.kind === "inbox" && inboxContinuousAdd;
+  const continueInInbox = !closeAfterSave && target.kind === "inbox" && inboxContinuousAdd;
   if (quickTaskTarget === target && !continueInInbox) closeQuickTask();
   await refresh().catch(error => diagnostics.error(diagnosticOp, error));
   if (quickTaskTarget === target && continueInInbox) {

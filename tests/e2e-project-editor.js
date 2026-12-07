@@ -28,10 +28,12 @@ const { openTestApp, seedProjectSections, holdProjectSection } = require('./e2e-
     await page.click('#project-description-open');
     await page.fill('#project-description', 'Скасований опис');
     await page.click('#project-description-cancel');
+    await page.click('#editor-save-confirm [value=discard]');
     assert.equal(await page.locator('#project-description-open').innerText(), 'Додати опис…');
     await page.click('#project-description-open');
     await page.fill('#project-description', 'Корисний опис');
-    await page.click('#project-description-done');
+    await page.click('#project-description-cancel');
+    await page.click('#editor-save-confirm [value=save]');
     assert.equal(await page.locator('#project-description-open').innerText(), 'Корисний опис');
     await page.click('#project-description-open');
     await page.fill('#project-description', 'Скасовано Escape');
