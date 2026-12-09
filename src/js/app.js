@@ -829,7 +829,7 @@ function orderedListSections(listId = activeListId) {
   return listSectionOrder(sections, listId);
 }
 
-const listCollapseAll = createCollapseAllButton(els.list);
+const listCollapseAll = createCollapseAllButton(els.list, els.currentListHeading);
 
 function syncListCollapseAll() {
   const day = isDayList();

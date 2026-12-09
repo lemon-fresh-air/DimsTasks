@@ -1106,14 +1106,14 @@ function selectedTasksForToday(records, selectedIds) {
   return records.filter(task => selectedIds.has(task.id) && task.status === "active" && !isTaskCompleted(task));
 }
 
-function createCollapseAllButton(container) {
+function createCollapseAllButton(container, title) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "collapse-all";
   button.hidden = true;
   button.setAttribute("aria-controls", container.id);
   button.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="collapse-in" d="m7 5 5 5 5-5M7 19l5-5 5 5"/><path class="collapse-out" d="m7 10 5-5 5 5m-10 4 5 5 5-5"/></svg>';
-  container.before(button);
+  title.after(button);
   return button;
 }
 

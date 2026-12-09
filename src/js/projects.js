@@ -178,8 +178,8 @@ function renderProjectCard(project, container) {
   container.append(card);
 }
 
-const overviewCollapseAll = createCollapseAllButton(projectEls.activeList);
-const projectCollapseAll = createCollapseAllButton(projectEls.taskList);
+const overviewCollapseAll = createCollapseAllButton(projectEls.activeList, document.querySelector("#projects-title"));
+const projectCollapseAll = createCollapseAllButton(projectEls.taskList, document.querySelector("#project-screen-title"));
 let projectOverviewSections = [];
 let projectOverviewSectionsBusy = false;
 let draggedOverviewSectionId = null;
