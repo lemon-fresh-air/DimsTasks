@@ -1945,7 +1945,7 @@ projectEls.listSelected.addEventListener("click", () => {
   if (!options.hidden) { closeProjectListDropdown(); return; }
   renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds), options, false);
   projectEls.listSelected.setAttribute("aria-expanded", "true");
-  openListPicker(options, projectEls.listSelected);
+  openListPicker(options);
 });
 projectEls.listOptions.addEventListener("click", event => {
   handleSelectedListMove(event, projectEls.listOptions, () => closeProjectListDropdown({ returnFocus: true }));

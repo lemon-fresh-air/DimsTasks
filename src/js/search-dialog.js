@@ -158,6 +158,8 @@ function syncSearchViewport() {
 
 function openSearchDestination(task, type, trigger) {
   const heading = type === "list" ? "Виберіть список" : "Виберіть проєкт";
+  searchDestination.classList.remove("move-section-picker");
+  searchDestinationOptions.removeAttribute("role");
   searchDestination.querySelector("label").textContent = heading;
   searchDestinationInput.hidden = false;
   searchDestinationInput.value = "";
@@ -195,12 +197,7 @@ searchDestination.addEventListener("click", async event => {
   const { listId, moveListId, sectionId } = option.dataset;
   const list = lists.find(item => item.id === (listId || moveListId) && item.id !== task.listId);
   if (moveListId && (!list || (sectionId && !listSections(list.id).some(section => section.id === sectionId)))) return;
-  if (listId && list && showMoveSectionOptions(searchDestinationOptions, listId, () => searchDestination.hidePopover())) {
-    searchDestinationOptions.querySelectorAll("[role=option]").forEach(button => button.removeAttribute("role"));
-    searchDestination.querySelector("label").textContent = "Виберіть секцію";
-    searchDestinationInput.hidden = true;
-    return;
-  }
+  if (listId && list && showMoveSectionOptions(searchDestinationOptions, listId, () => searchDestination.hidePopover())) return;
   const project = projects.find(item => item.id === option.dataset.projectId && item.id !== task.projectId && item.status === "active");
   if (!list && (!project || hasSavedProjectContent(task))) return;
   event.stopPropagation();

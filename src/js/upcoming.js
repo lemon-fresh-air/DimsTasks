@@ -415,7 +415,7 @@ upcomingMove.addEventListener("click", () => {
   closeUpcomingMenu();
   renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds), upcomingListOptions);
   upcomingMove.setAttribute("aria-expanded", "true");
-  openListPicker(upcomingListOptions, upcomingMore, { searchOnDesktop: true });
+  openListPicker(upcomingListOptions, { searchOnDesktop: true });
 });
 upcomingListOptions.addEventListener("click", event => {
   if (handleDropdownListCreation(event, upcomingListOptions)) return;

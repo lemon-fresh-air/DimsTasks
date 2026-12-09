@@ -19,8 +19,8 @@ function setPendingDate(value) {
   document.querySelector("#project-date-countdown").hidden = !editingProjectDate || !pendingDateValue;
   if (!pendingDateValue) pendingTimeValue = "";
   els.datePickerValue.textContent = value ? `${fullDateFormatter.format(dateFromValue(value))}${pendingTimeValue ? ` · ${pendingTimeValue}` : ""}` : "Без дати";
-  els.timePickerClear.disabled = !pendingDateValue || !pendingTimeValue;
-  els.timePickerLabel.textContent = pendingTimeValue || "Додати час";
+  els.timePickerClear.hidden = !pendingTimeValue;
+  els.timePickerLabel.textContent = pendingTimeValue || "Не задано";
   document.querySelectorAll("[data-date-shortcut]").forEach(button => {
     const shortcutValue = button.dataset.dateShortcut === "today" ? localDateValue()
       : button.dataset.dateShortcut === "tomorrow" ? localDateValue(new Date(Date.now() + 86400000)) : "";
@@ -223,16 +223,15 @@ function enableCalendarSwipe() {
   }, true);
 }
 
-function enableCalendarLongPress() {
-  const grid = els.calendarGrid;
+function enableDatePickerLongPress(container, selector, onLongPress) {
   let press = null;
   let suppressClick = false;
   const cancel = () => {
     if (press) clearTimeout(press.timer);
     press = null;
   };
-  grid.addEventListener("pointerdown", event => {
-    const button = event.target.closest("button[data-date]");
+  container.addEventListener("pointerdown", event => {
+    const button = event.target.closest(selector);
     if (!button || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
     suppressClick = false;
     cancel();
@@ -240,8 +239,7 @@ function enableCalendarLongPress() {
       timer: setTimeout(() => {
         if (els.datePickerBackdrop.hidden) return;
         suppressClick = true;
-        setPendingDate(button.dataset.date);
-        openTimeDialog();
+        onLongPress(button);
         press = null;
       }, 550) };
   });
@@ -250,11 +248,11 @@ function enableCalendarLongPress() {
   });
   window.addEventListener("pointerup", event => { if (press?.id === event.pointerId) cancel(); });
   window.addEventListener("pointercancel", event => { if (press?.id === event.pointerId) cancel(); });
-  grid.addEventListener("contextmenu", event => {
-    if (event.target.closest("button[data-date]")) event.preventDefault();
+  container.addEventListener("contextmenu", event => {
+    if (event.target.closest(selector)) event.preventDefault();
   });
-  grid.addEventListener("click", event => {
-    if (!suppressClick) return;
+  container.addEventListener("click", event => {
+    if (!suppressClick || !event.detail) return;
     event.preventDefault();
     event.stopPropagation();
     suppressClick = false;

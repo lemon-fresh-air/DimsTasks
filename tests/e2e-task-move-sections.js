@@ -54,9 +54,12 @@ const { openTestApp } = require("./e2e-helper");
     const openListMove = () => page.click("#list-selected");
     await openListMove();
     await listOption(listMenu, ids.target).click();
-    assert.deepEqual((await listMenu.locator("[data-section-id] > span:last-child").allTextContents()),
-      ["Без секції", "Підготовка", "Пізніше"]);
-    await page.keyboard.press("Escape");
+    assert.equal(await listMenu.locator(".move-section-header strong").textContent(), "Новий список");
+    assert.deepEqual(await listMenu.locator(".move-section-rows button").allTextContents(),
+      ["Підготовка", "Пізніше"]);
+    await listMenu.getByRole("button", { name: "Назад до списків" }).click();
+    await listOption(listMenu, ids.target).click();
+    await listMenu.getByRole("button", { name: "Закрити переміщення" }).click();
     await listMenu.waitFor({ state: "hidden" });
     const unchanged = (await read())[ids.single];
     assert.equal(unchanged.listId, ids.source);
@@ -64,7 +67,7 @@ const { openTestApp } = require("./e2e-helper");
 
     await openListMove();
     await listOption(listMenu, ids.target).click();
-    await listMenu.getByRole("option", { name: "Без секції" }).click();
+    await listMenu.getByRole("button", { name: "Без секції" }).click();
     await waitForMove(ids.single, ids.target, null);
     await row("#task-list", ids.single).waitFor({ state: "detached" });
     await page.evaluate(id => openList(id), ids.target);
@@ -107,7 +110,7 @@ const { openTestApp } = require("./e2e-helper");
     }
     await openSearchMove();
     await listOption(searchMenu, ids.source).click();
-    await searchMenu.getByRole("button", { name: "Скасувати" }).click();
+    await searchMenu.getByRole("button", { name: "Закрити переміщення" }).click();
     await searchMenu.waitFor({ state: "hidden" });
     assert.equal((await read())[ids.single].listId, ids.target);
     await openSearchMove();

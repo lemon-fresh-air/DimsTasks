@@ -1010,7 +1010,6 @@ body.task-editor-open { overflow:hidden; }
 .list-dropdown-search:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 .list-dropdown-empty { padding:12px; color:var(--muted); }
 .list-dropdown-option[hidden], .list-dropdown-empty[hidden] { display:none; }
-@media (max-width:759px) { .list-dropdown-options.list-dropdown-keyboard, #project-list-options.list-dropdown-keyboard { position:fixed; z-index:40; top:var(--list-search-top); left:12px; right:12px; width:auto; --menu-limit:var(--list-search-height); } }
 .list-dropdown-option.is-selected { background:color-mix(in srgb,var(--accent) 14%,var(--surface)); color:var(--accent); }
 .list-dropdown-option.list-dropdown-keyboard-active { background:var(--control-strong); outline:2px solid var(--accent); outline-offset:-2px; }
 .list-dropdown-option::after { content:""; justify-self:end; width:10px; height:6px; margin-right:4px; border-left:2px solid currentColor; border-bottom:2px solid currentColor; opacity:0; transform:rotate(-45deg); }
@@ -1067,16 +1066,14 @@ body.date-picker-open { overflow:hidden; }
 .calendar-grid button.selected:not(.today) { box-shadow:inset 0 0 0 2px var(--accent); color:var(--accent); font-weight:760; }
 .calendar-grid button[data-date-tone="overdue"],.calendar-grid button[data-date-tone="overdue"].selected:not(.today) { color:var(--date-past); }
 .calendar-grid button[data-date-tone="overdue"].selected:not(.today) { box-shadow:inset 0 0 0 2px var(--date-past); }
-.time-panel { min-height:64px; display:grid; grid-template-columns:1fr; align-items:center; gap:2px; margin-top:10px; padding:8px 10px; border-radius:18px; background:var(--surface); }
+.time-panel { min-height:64px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; margin-top:10px; padding:8px 10px; border-radius:18px; background:var(--surface); }
 .time-panel button { min-height:44px; border:0; border-radius:12px; padding:0 10px; background:transparent; color:var(--accent); font-weight:700; }
-.time-panel .time-picker-open { width:100%; display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:9px; border:0; background:transparent; color:var(--text); text-align:left; font-variant-numeric:tabular-nums; }
+.time-panel .time-picker-open { width:100%; display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:9px; border:0; background:transparent; color:var(--text); text-align:left; font-variant-numeric:tabular-nums; user-select:none; -webkit-touch-callout:none; }
 .time-picker-open .clock-icon { color:var(--muted); }
-.time-picker-open #time-picker-label { min-width:94px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--control); text-align:center; }
+.time-picker-open #time-picker-label { color:var(--accent); }
+.time-panel:not(:has(#time-picker-clear:not([hidden]))) #time-picker-label { color:var(--muted); }
 .time-panel .time-picker-open:focus-visible { outline:3px solid color-mix(in srgb,var(--accent) 24%,transparent); outline-offset:1px; }
-.time-panel :disabled { opacity:.45; cursor:default; }
-.time-panel small { display:none; grid-column:1/-1; color:var(--muted); }
-.time-panel:has(.time-picker-open:disabled) small { display:block; }
-.time-panel #time-picker-clear { justify-self:end; min-height:36px; }
+.time-panel #time-picker-clear { min-width:44px; color:var(--muted); font-size:24px; line-height:1; }
 .date-picker-save { min-height:48px; display:block; margin:14px 0 0 auto; padding:0 20px; border:0; border-radius:14px; background:var(--accent); color:var(--on-accent); font-weight:760; }
 .time-dialog-backdrop { position:fixed; z-index:60; inset:0; display:grid; place-items:center; padding:16px; background:var(--overlay); }
 .time-dialog-backdrop:not([hidden]) { animation:time-backdrop-in .22s ease-out; }
@@ -1462,4 +1459,54 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 .menu-measuring {
   display:grid !important;
   visibility:hidden !important;
+}
+
+/* List and section destination pickers */
+:is(#task-list-options, #selected-list-options, #project-list-options, #upcoming-list-options, #global-search-destination) {
+  opacity:1;
+  transform:none;
+}
+:is(#task-list-options, #selected-list-options, #project-list-options, #upcoming-list-options)[hidden],
+#global-search-destination:not(:popover-open) { opacity:0; transform:translateY(12px); pointer-events:none; }
+
+:is(#task-list-options, #selected-list-options, #project-list-options, #upcoming-list-options, #global-search-destination):is(.list-picker-sheet, .move-section-picker) {
+  position:fixed;
+  inset:auto 0 var(--list-picker-viewport-bottom,0px);
+  z-index:42;
+  width:min(100%,430px);
+  max-width:none;
+  max-height:calc(var(--list-picker-viewport-height,100dvh) - 8px);
+  margin:0 auto;
+  padding:8px 12px max(12px,env(safe-area-inset-bottom));
+  border-radius:22px 22px 0 0;
+  translate:none;
+  overflow:auto;
+  align-content:start;
+  scroll-padding-top:54px;
+}
+.move-section-picker:is(#selected-list-options, #project-list-options, #upcoming-list-options, #global-search-destination) {
+  overflow:hidden;
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+#global-search-destination.move-section-picker { grid-template-rows:minmax(0,1fr); }
+#global-search-destination.move-section-picker > :is(label,input,p) { display:none; }
+.move-section-picker .global-search-destination-options { min-height:0; padding:0; grid-template-rows:auto minmax(0,1fr) auto; }
+.move-section-header { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; gap:6px; }
+.move-section-header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:1.05rem; }
+.move-section-header button { display:grid; place-items:center; min-height:44px; border:0; border-radius:10px; background:none; color:var(--muted); font-size:1.55rem; line-height:1; }
+.move-section-header .back-icon { width:11px; height:11px; }
+.move-section-rows { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.move-section-picker .list-dropdown-option { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.move-section-picker .list-dropdown-option::after { display:none; }
+.move-section-picker .move-section-root { color:var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(#task-list-options, #selected-list-options, #project-list-options, #upcoming-list-options, #global-search-destination):not(.menu-measuring) {
+    animation:none;
+    transition:opacity .2s ease, transform .22s var(--ease-swipe), display .22s allow-discrete, overlay .22s allow-discrete;
+  }
+  @starting-style {
+    :is(#task-list-options, #selected-list-options, #project-list-options, #upcoming-list-options):not([hidden]),
+    #global-search-destination:popover-open { opacity:0; transform:translateY(12px); }
+  }
 }

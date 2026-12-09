@@ -546,7 +546,6 @@ function createListDropdownSearch() {
     options[next].classList.add("list-dropdown-keyboard-active");
     options[next].scrollIntoView({ block: "nearest" });
   });
-  input.addEventListener("focus", () => positionListDropdownForKeyboard(row.parentElement));
   const back = document.createElement("button");
   back.type = "button";
   back.className = "list-dropdown-search-back";
@@ -658,32 +657,15 @@ document.addEventListener("keydown", event => {
   if (menu) navigateMenuItems(event, menu);
 });
 
-function positionListDropdownForKeyboard(container) {
-  if (container === els.taskListOptions || matchMedia("(min-width: 760px)").matches) return;
-  const viewport = window.visualViewport;
-  const top = (viewport?.offsetTop || 0) + 8;
-  const height = (viewport?.height || window.innerHeight) - 16;
-  container.style.setProperty("--list-search-top", `${top}px`);
-  container.style.setProperty("--list-search-height", `${Math.max(0, height)}px`);
-  container.classList.add("list-dropdown-keyboard");
-}
-
 function resetListDropdownKeyboard(container) {
-  container.classList.remove("list-dropdown-keyboard");
   container.querySelector(".list-dropdown-search")?.blur();
 }
 
 function updateOpenMenuPositions() {
-  const mobile = matchMedia("(max-width: 759px)").matches;
-  for (const menu of document.querySelectorAll(".list-dropdown-keyboard")) {
-    if (menu.offsetWidth && mobile) positionListDropdownForKeyboard(menu);
-    else if (!mobile) {
-      resetListDropdownKeyboard(menu);
-      const placement = menuAnchors.get(menu);
-      if (placement && menu.offsetWidth && placement.anchor.offsetWidth) positionMenu(menu, placement.anchor);
-    }
+  for (const picker of document.querySelectorAll(".list-picker-sheet:not([hidden]), .move-section-picker")) {
+    syncListPickerViewport(picker);
   }
-  for (const menu of document.querySelectorAll("[data-menu-positioned]:not([hidden], .list-dropdown-keyboard)")) {
+  for (const menu of document.querySelectorAll("[data-menu-positioned]:not([hidden], .list-picker-sheet, .move-section-picker)")) {
     const placement = menuAnchors.get(menu);
     if (menu.offsetWidth && placement?.anchor.offsetWidth) positionMenu(menu, placement.anchor, placement.bounds);
   }
@@ -692,17 +674,14 @@ window.addEventListener("resize", updateOpenMenuPositions);
 window.visualViewport?.addEventListener("resize", updateOpenMenuPositions);
 window.visualViewport?.addEventListener("scroll", updateOpenMenuPositions);
 
-function openListPicker(menu, anchor, { searchOnDesktop = false } = {}) {
-  const mobile = matchMedia("(max-width: 759px)").matches;
-  if (mobile && menu !== els.taskListOptions) {
-    delete menu.dataset.menuPositioned;
-    menuAnchors.set(menu, { anchor });
-    positionListDropdownForKeyboard(menu);
-    menu.hidden = false;
-    menu.scrollTop = 0;
-  } else openPositionedMenu(menu, anchor);
-  if (mobile || searchOnDesktop) menu.querySelector(".list-dropdown-search")?.focus({ preventScroll: true });
-  else focusMenuItem(menu);
+function openListPicker(menu, { searchOnDesktop = false } = {}) {
+  menu.classList.add("list-picker-sheet");
+  syncListPickerViewport(menu);
+  menu.hidden = false;
+  menu.scrollTop = 0;
+  if (matchMedia("(max-width: 759px)").matches || searchOnDesktop) {
+    menu.querySelector(".list-dropdown-search")?.focus({ preventScroll: true });
+  } else focusMenuItem(menu);
 }
 
 function createListDropdownCreator(context) {
@@ -780,6 +759,8 @@ function selectedTasksListId(tasks, selectedIds) {
 }
 
 function renderSelectedListOptions(lists, currentListId, container = els.selectedListOptions, allowCreate = true) {
+  container.classList.remove("move-section-picker");
+  container.setAttribute("role", "listbox");
   container.setAttribute("aria-label", "Призначити список");
   container.replaceChildren(...createListDropdownSearch(), ...groupedListRows(lists, createListDropdownOption, container),
     ...(allowCreate ? [createListDropdownCreator("selection")] : []));
@@ -800,7 +781,7 @@ function closeSelectedListDropdown({ returnFocus = false } = {}) {
 function openSelectedListDropdown() {
   renderSelectedListOptions(lists, selectedTasksListId(tasks, selectedTaskIds));
   els.listSelected.setAttribute("aria-expanded", "true");
-  openListPicker(els.selectedListOptions, els.listSelected);
+  openListPicker(els.selectedListOptions);
 }
 
 function setTaskEditorListUI(listId) {
@@ -842,30 +823,72 @@ function renderListSectionOptions(available, selectedId = null) {
   });
 }
 
+function syncListPickerViewport(picker) {
+  const viewport = window.visualViewport;
+  const height = viewport?.height ?? window.innerHeight;
+  const bottom = Math.max(0, window.innerHeight - (viewport?.offsetTop ?? 0) - height);
+  picker.style.setProperty("--list-picker-viewport-height", `${height}px`);
+  picker.style.setProperty("--list-picker-viewport-bottom", `${bottom}px`);
+}
+
 function showMoveSectionOptions(container, listId, close) {
   const available = listSections(listId);
   if (!available.length) return false;
-  const options = renderListSectionOptions(available);
-  for (const option of options) option.dataset.moveListId = listId;
+
+  const picker = container.closest("[popover]") || container;
+  const previous = [...container.childNodes];
+  const previousRole = container.getAttribute("role");
+  const previousLabel = container.getAttribute("aria-label");
+  const previousScroll = picker.scrollTop;
+  const trigger = container.querySelector(`[data-list-id="${CSS.escape(listId)}"]`);
+  const heading = document.createElement("strong");
+  heading.textContent = displayListTitle(lists.find(list => list.id === listId));
+  const header = document.createElement("header");
+  header.className = "move-section-header";
   const back = document.createElement("button");
   back.type = "button";
-  back.className = "list-dropdown-option";
-  const icon = document.createElement("span");
-  icon.className = "list-dropdown-back-icon";
-  icon.setAttribute("aria-hidden", "true");
-  icon.textContent = "×";
-  const label = document.createElement("span");
-  label.textContent = "Скасувати";
-  back.append(icon, label);
-  back.addEventListener("click", close);
-  container.setAttribute("aria-label", "Виберіть секцію");
-  container.replaceChildren(...options, back);
-  container.scrollTop = 0;
-  const placement = menuAnchors.get(container);
-  if (placement && !container.classList.contains("list-dropdown-keyboard")) {
-    positionMenu(container, placement.anchor, placement.bounds);
+  back.setAttribute("aria-label", "Назад до списків");
+  back.innerHTML = '<span class="back-icon" aria-hidden="true"></span>';
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.setAttribute("aria-label", "Закрити переміщення");
+  dismiss.textContent = "×";
+  header.append(back, heading, dismiss);
+
+  const rows = document.createElement("div");
+  rows.className = "move-section-rows";
+  const [root, ...options] = renderListSectionOptions(available);
+  for (const option of [root, ...options]) {
+    option.dataset.moveListId = listId;
+    option.removeAttribute("role");
+    option.removeAttribute("aria-selected");
+    option.firstElementChild.remove();
   }
-  options[0].focus({ preventScroll: true });
+  root.classList.add("move-section-root");
+  rows.append(...options);
+
+  back.addEventListener("click", () => {
+    picker.classList.remove("move-section-picker");
+    container.replaceChildren(...previous);
+    if (previousRole) container.setAttribute("role", previousRole);
+    if (previousLabel) container.setAttribute("aria-label", previousLabel);
+    else container.removeAttribute("aria-label");
+    picker.scrollTop = previousScroll;
+    trigger?.focus({ preventScroll: true });
+  });
+  dismiss.addEventListener("click", close);
+
+  container.setAttribute("role", "group");
+  container.setAttribute("aria-label", heading.textContent);
+  container.replaceChildren(header, rows, root);
+  syncListPickerViewport(picker);
+  picker.classList.add("move-section-picker");
+  picker.scrollTop = 0;
+  back.focus({ preventScroll: true });
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    picker.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }],
+      { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" });
+  }
   return true;
 }
 
@@ -902,7 +925,7 @@ function closeTaskListDropdown({ returnFocus = false } = {}) {
 function openTaskListDropdown() {
   closeTaskSectionDropdown();
   els.taskListTrigger.setAttribute("aria-expanded", "true");
-  openListPicker(els.taskListOptions, els.taskListTrigger.closest(".list-attribute"));
+  openListPicker(els.taskListOptions);
 }
 
 function showNewListForm() {

@@ -3534,7 +3534,10 @@ els.calendarGrid.addEventListener("click", event => {
 els.calendarPrevious.addEventListener("click", () => shiftCalendarRange(-1));
 els.calendarNext.addEventListener("click", () => shiftCalendarRange(1));
 enableCalendarSwipe();
-enableCalendarLongPress();
+enableDatePickerLongPress(els.calendarGrid, "button[data-date]", button => {
+  setPendingDate(button.dataset.date);
+  openTimeDialog();
+});
 async function savePendingDateSelection() {
   if (editingProjectDate) {
     editingProjectDate = false;
@@ -3564,7 +3567,11 @@ async function savePendingDateSelection() {
   return true;
 }
 els.datePickerSave.addEventListener("click", savePendingDateSelection);
-els.timePickerOpen.addEventListener("click", openTimeDialog);
+enableDatePickerLongPress(els.timePickerOpen, "#time-picker-open", openTimeDialog);
+els.timePickerOpen.addEventListener("click", event => {
+  if (pendingTimeValue && event.pointerType === "touch") return;
+  openTimeDialog();
+});
 els.timePickerClear.addEventListener("click", () => {
   pendingTimeValue = "";
   setPendingDate(pendingDateValue);
