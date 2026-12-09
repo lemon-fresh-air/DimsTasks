@@ -434,6 +434,7 @@ async function loadLists() {
 }
 
 async function initializeApp({ openStartScreen = false } = {}) {
+  await inspectTrash();
   await loadLists();
   sections = await sectionDb.all();
   await settingsDb.migrateTodayLayout();
@@ -625,7 +626,7 @@ async function importFromBackupDirectory() {
 
 function backupSummary(data) {
   const counts = backupCounts(data);
-  return `${counts.tasks} завдань, ${counts.projects} проєктів, ${counts.lists} списків, ${counts.sections} секцій, ${counts.settings} налаштувань`;
+  return `${counts.tasks} завдань, ${counts.projects} проєктів, ${counts.lists} списків, ${counts.sections} секцій, ${counts.settings} налаштувань, записів у кошику — ${counts.trash}`;
 }
 
 async function chooseBackup(file) {
@@ -1260,18 +1261,18 @@ async function deleteSelectedTodayGroups() {
     for (const group of groups) next = ungroupTodayGroup(next, visible, date, group.id);
     if (!keepTasks && next) next = normalizeTodayGroups(next, visible.filter(task => !deletedIds.has(task.id)), date);
     if (!next) next = flattenDayPlan(before, date, keepTasks ? new Set() : deletedIds);
-    await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(before, next, date, deletedTasks.map(task => ({ id: task.id, remove: true })));
+    const trashIds = await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(before, next, date, deletedTasks.map(task => ({ id: task.id, remove: true })));
     todayLayout = next;
-    if (!keepTasks) tasks = tasks.filter(task => !deletedIds.has(task.id));
+    if (!keepTasks) await refresh();
     selectedTodayGroupIds = new Set();
     renderCurrentTasks();
     toast(keepTasks ? "Групи видалено, завдання збережено" : "Групи та їхні завдання видалено", {
       duration: 3000,
       action: async () => {
         try {
-          await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(next, before, date, deletedTasks);
+          if (trashIds?.length) { await restoreTrashEntries(trashIds, { recreateGroups: true }); return; }
+          await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(next, before, date);
           todayLayout = before;
-          if (deletedTasks.length) tasks = [...tasks, ...deletedTasks];
           renderCurrentTasks();
           toast("Видалення груп скасовано");
         } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося скасувати видалення груп"); }
@@ -1485,42 +1486,25 @@ function deletedTaskGroupSnapshot(deletedTasks, layout = isDayList() && todayLay
   return groups.length ? { date: layout.date, groups, items: layout.items.map(item => ({ ...item })) } : null;
 }
 
-async function restoreDeletedTasks(deletedTasks, snapshot, toGroup) {
-  const diagnosticOp = diagnostics.start("task.undo_delete", { count: deletedTasks.length, sample: deletedTasks });
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)(deletedTasks);
-  if (snapshot) {
-    const ids = new Set(deletedTasks.map(task => task.id));
-    const stored = await settingsDb.todayLayout(snapshot.date);
-    const current = stored && isValidDayPlanShape(stored) ? stored : { date: snapshot.date, groups: [], items: [] };
-    const groups = current.groups.map(group => ({ ...group, taskIds: group.taskIds.filter(id => !ids.has(id)) }));
-    const items = current.items.filter(item => item.type !== "task" || !ids.has(item.id));
-    if (toGroup) for (const original of snapshot.groups) {
-      const restoredIds = original.taskIds.filter(id => ids.has(id));
-      const existing = groups.find(group => group.id === original.id);
-      if (existing) existing.taskIds.push(...restoredIds);
-      else {
-        groups.push({ ...original, taskIds: restoredIds });
-        const position = snapshot.items.findIndex(item => item.type === "group" && item.id === original.id);
-        items.splice(Math.min(Math.max(position, 0), items.length), 0, { type: "group", id: original.id });
-      }
-    }
-    for (const task of deletedTasks) if (!toGroup || !snapshot.groups.some(group => group.taskIds.includes(task.id))) {
-      items.push({ type: "task", id: task.id });
-    }
-    const restored = [...tasks, ...deletedTasks];
-    const visible = visibleProjectTasks(restored, projects).filter(task => isTaskInDayPlan(task, snapshot.date, localDateValue()));
-    const plan = normalizeDayPlan({ date: snapshot.date, groups, items }, visible, snapshot.date);
-    await diagnostics.bind(diagnosticOp, settingsDb.saveTodayLayout)(plan, snapshot.date);
+async function restoreTrashEntries(ids, options = {}) {
+  if (!ids.length) return false;
+  try {
+    await trashDb.restore(ids, options);
+    rememberUpcomingFeedScroll();
+    await loadProjects();
+    await refresh();
+    toast("Відновлено");
+    return true;
+  } catch (error) {
+    toast(error.message || "Не вдалося відновити запис");
+    return false;
   }
-  rememberUpcomingFeedScroll();
-  await refresh();
-  toast("Завдання відновлено");
 }
 
-function offerDeletedTaskRestore(deletedTasks, snapshot) {
-  if (!snapshot) return restoreDeletedTasks(deletedTasks, null, false);
-  pendingTaskRestore = { deletedTasks, snapshot };
-  els.taskRestoreGroupTitle.textContent = deletedTasks.length === 1
+function offerDeletedTaskRestore(ids, snapshot) {
+  if (!snapshot) return restoreTrashEntries(ids);
+  pendingTaskRestore = { ids };
+  els.taskRestoreGroupTitle.textContent = ids.length === 1
     ? "Повернути завдання в групу?" : "Повернути завдання в групи?";
   els.taskRestoreGroupBackdrop.hidden = false;
   document.body.classList.add("project-delete-dialog-open");
@@ -1533,8 +1517,7 @@ async function resolveDeletedTaskRestore(toGroup) {
   pendingTaskRestore = null;
   els.taskRestoreGroupBackdrop.hidden = true;
   document.body.classList.remove("project-delete-dialog-open");
-  try { await restoreDeletedTasks(pending.deletedTasks, pending.snapshot, toGroup); }
-  catch (_error) { toast("Не вдалося відновити завдання"); }
+  await restoreTrashEntries(pending.ids, { toGroup, recreateGroups: toGroup });
 }
 
 els.taskRestoreWithoutGroup.addEventListener("click", () => resolveDeletedTaskRestore(false));
@@ -1546,19 +1529,16 @@ async function deleteSelectedTasks() {
   if (!deletedTasks.length) return;
   const groupSnapshot = deletedTaskGroupSnapshot(deletedTasks);
   const deletedIds = deletedTasks.map(task => task.id);
-  tasks = tasks.filter(task => !selectedTaskIds.has(task.id));
-  selectedTaskIds = new Set();
-  renderCurrentTasks();
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.deleteMany)(deletedIds);
+    const ids = await diagnostics.bind(diagnosticOp, taskDb.deleteMany)(deletedIds);
+    selectedTaskIds = new Set();
+    await refresh();
     const message = deletedTasks.length === 1 ? "Завдання видалено" : `Видалено завдань: ${deletedTasks.length}`;
     toast(message, {
       duration: 3000,
-      action: () => offerDeletedTaskRestore(deletedTasks, groupSnapshot)
+      action: () => offerDeletedTaskRestore(ids, groupSnapshot)
     });
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    tasks.push(...deletedTasks);
-    await refresh();
     toast("Не вдалося видалити завдання");
   }
 }
@@ -2236,18 +2216,15 @@ async function deleteTask(id, { preserveDayGroups = false } = {}) {
     ? deletedTaskGroupSnapshot([task], await searchDayLayout(localDateValue()))
       || deletedTaskGroupSnapshot([task], await searchDayLayout(nextLocalDate()))
     : deletedTaskGroupSnapshot([task]);
-  tasks = tasks.filter(item => item.id !== id);
-  selectedTaskIds.delete(id);
-  renderCurrentTasks();
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.delete)(id);
+    const ids = await diagnostics.bind(diagnosticOp, taskDb.delete)(id);
+    selectedTaskIds.delete(id);
+    await refresh();
     toast("Завдання видалено", {
       duration: 3000,
-      action: () => offerDeletedTaskRestore([task], groupSnapshot)
+      action: () => offerDeletedTaskRestore(ids, groupSnapshot)
     });
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    tasks.push(task);
-    renderCurrentTasks();
     toast("Не вдалося видалити завдання");
   }
   if (!upcoming.screen.hidden) {
@@ -2599,6 +2576,7 @@ async function navigateWithShortcut(destination) {
     await saveActiveListName(null, { fromHistory: true });
     if (els.listEditorOpen.getAttribute("aria-expanded") === "true") return;
   }
+  if (!trashScreen.hidden) closeTrash({ fromHistory: true });
   if (!els.completedTasksScreen.hidden) closeCompletedTasks({ fromHistory: true });
   if (!els.settingsScreen.hidden) closeSettings({ fromHistory: true });
   if (!els.mainMenu.hidden) closeMainMenu({ fromHistory: true });
@@ -2899,6 +2877,8 @@ els.listDeleteConfirmButton.addEventListener("click", deleteActiveList);
 window.addEventListener("popstate", event => {
   if (mobileNavigationEnabled()) return;
   if (restoreDesktopSearchDialog(event.state)) return;
+  if (event.state?.trash) { openTrash({ fromHistory: true, detailId: event.state.trashDetailId }); return; }
+  if (!trashScreen.hidden) { closeTrash({ fromHistory: true }); return; }
   if (skipCompletedPopstate) { skipCompletedPopstate = false; return; }
   if (!els.completedTasksScreen.hidden) {
     closeCompletedTasks({ fromHistory: true });
@@ -3505,6 +3485,10 @@ document.addEventListener("keydown", event => {
       return;
     }
     closeListEditor();
+    return;
+  }
+  if (event.key === "Escape" && !trashScreen.hidden) {
+    if (!trashConfirmDialog.open && !trashRetentionDialog.open) { event.preventDefault(); trashBack(); }
     return;
   }
   if (event.key === "Escape" && !els.settingsScreen.hidden) {
@@ -4267,9 +4251,9 @@ if ("serviceWorker" in navigator) {
   });
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) { checkForDateChange(); checkForAppUpdate(); }
+  if (!document.hidden) { checkForDateChange(); checkForAppUpdate(); void inspectTrash(); }
 });
-window.addEventListener("focus", () => { checkForDateChange(); checkForAppUpdate(); });
+window.addEventListener("focus", () => { checkForDateChange(); checkForAppUpdate(); void inspectTrash(); });
 systemThemeQuery.addEventListener("change", () => { if (useSystemTheme) renderAppearanceSettings(); });
 // Android Back traverses real views. Keep browser history limited to this session's UI states.
 let mobileNavSession = null;
@@ -4294,6 +4278,8 @@ function mobileNavigationState() {
     menu: menuOpen,
     search: openSearchDialogMode(),
     settings: settingsOpen,
+    trash: !trashScreen.hidden,
+    trashDetail: trashScreen.hidden ? null : trashDetailId,
     completed: !els.completedTasksScreen.hidden,
     completedWeek: !els.completedTasksScreen.hidden ? completedWeekOffset : 0,
     completedDetail: !els.completedTasksScreen.hidden ? completedDetailId : null,
@@ -4368,6 +4354,9 @@ async function restoreMobileNavigation(view) {
     const sameParent = ["screen", "listId", "projectId", "menu", "settings", "completed",
       "listEditor", "projectEditor", "taskEditor"].every(key => current[key] === view[key]);
     if (sameParent) {
+      if (current.trash && !view.trash) closeTrash({ fromHistory: true });
+      if (view.trash && !current.trash) openTrash({ fromHistory: true, detailId: view.trashDetail });
+      else if (view.trash && view.trashDetail !== current.trashDetail) showTrashView(view.trashDetail);
       if (current.projectSectionAction && !view.projectSectionAction) closeProjectSectionAction();
       if (view.projectSectionAction && !current.projectSectionAction) restoreProjectSectionAction(view.projectSectionAction);
       if (current.projectSections && !view.projectSections) closeProjectSections();
@@ -4441,6 +4430,7 @@ async function restoreMobileNavigation(view) {
       await saveActiveListName(null, { fromHistory: true });
       if (els.listEditor.classList.contains("is-open")) return;
     }
+    if (!trashScreen.hidden) closeTrash({ fromHistory: true });
     if (!els.completedTasksScreen.hidden) closeCompletedTasks({ fromHistory: true });
     if (!els.settingsScreen.hidden) closeSettings({ fromHistory: true });
     if (!els.mainMenu.hidden) closeMainMenu({ fromHistory: true });
@@ -4458,6 +4448,7 @@ async function restoreMobileNavigation(view) {
     }
     if (view.menu) openMainMenu();
     if (view.settings) openSettings();
+    if (view.trash) openTrash({ fromHistory: true, detailId: view.trashDetail });
     if (view.completed) {
       openCompletedTasks();
       completedWeekOffset = view.completedWeek;
@@ -4522,6 +4513,224 @@ window.addEventListener("popstate", event => {
   } else {
     restoreMobileNavigation(entry.view);
   }
+});
+
+
+const trashScreen = document.getElementById("trash-screen");
+const trashConfirmDialog = document.getElementById("trash-confirm");
+const trashRetentionDialog = document.getElementById("trash-retention-dialog");
+const trashMenu = document.getElementById("trash-menu");
+const trashMenuTrigger = document.getElementById("trash-menu-trigger");
+const trashDateFormat = new Intl.DateTimeFormat("uk-UA", { dateStyle: "medium", timeStyle: "short" });
+let trashView = { days: DEFAULT_TRASH_RETENTION, entries: [] };
+let trashDetailId = null;
+let trashExpiryTimer;
+let trashBusy = false;
+
+function setTrashMenu(open) {
+  trashMenu.hidden = !open;
+  trashMenuTrigger.setAttribute("aria-expanded", String(open));
+  if (open) document.getElementById("trash-clear").focus();
+}
+
+function showTrashView(detailId = null) {
+  trashDetailId = trashView.entries.some(entry => entry.id === detailId) ? detailId : null;
+  setTrashMenu(false);
+  renderTrash();
+  scheduleMobileNavigationRecord();
+  (trashDetailId ? document.getElementById("trash-detail-title") : document.getElementById("trash-back")).focus();
+}
+
+function openTrash({ fromHistory = false, detailId = null } = {}) {
+  trashScreen.hidden = false;
+  showTrashView(detailId);
+  if (!mobileNavigationEnabled() && !fromHistory) history.pushState({ trash: true }, "");
+  void inspectTrash();
+}
+
+function closeTrash({ fromHistory = false } = {}) {
+  if (trashScreen.hidden) return;
+  if (!fromHistory && !mobileNavigationEnabled() && history.state?.trash) { history.back(); return; }
+  trashScreen.hidden = true;
+  trashDetailId = null;
+  setTrashMenu(false);
+  if (trashConfirmDialog.open) trashConfirmDialog.close();
+  if (trashRetentionDialog.open) trashRetentionDialog.close();
+  document.getElementById("trash-open").focus({ preventScroll: true });
+}
+
+function trashDaysLabel(days) { return days === 2 ? "2 дні" : `${days} днів`; }
+
+function trashEntrySummary(entry) {
+  if (entry.type === "project") return `Проєкт · Кількість кроків — ${entry.steps.length}`;
+  const type = entry.type === "step" ? "Крок" : "Завдання";
+  return entry.sourceTitle ? `${type} · ${entry.sourceTitle}` : type;
+}
+
+function trashExpiryLabel(entry) {
+  return `Видалиться ${trashDateFormat.format(trashExpiresAt(entry, trashView.days))}`;
+}
+
+function renderTrash() {
+  if (trashScreen.hidden) return;
+  const entry = trashView.entries.find(item => item.id === trashDetailId);
+  if (!entry) trashDetailId = null;
+  document.getElementById("trash-title").textContent = entry
+    ? { project: "Видалений проєкт", step: "Видалений крок", task: "Видалене завдання" }[entry.type] : "Кошик";
+  document.getElementById("trash-overview").hidden = Boolean(entry);
+  document.getElementById("trash-detail").hidden = !entry;
+  trashMenuTrigger.hidden = Boolean(entry) || !trashView.entries.length;
+  if (trashMenuTrigger.hidden) setTrashMenu(false);
+  document.getElementById("trash-days").textContent = trashDaysLabel(trashView.days);
+  if (!entry) {
+    document.getElementById("trash-empty").hidden = trashView.entries.length > 0;
+    const list = document.getElementById("trash-list");
+    const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.trashId : null;
+    list.replaceChildren(...trashView.entries.map(item => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "settings-row";
+      button.dataset.trashId = item.id;
+      const copy = document.createElement("span");
+      copy.className = "settings-copy";
+      const title = document.createElement("strong");
+      title.textContent = item.entity.title;
+      const summary = document.createElement("small");
+      summary.textContent = trashEntrySummary(item);
+      const expiry = document.createElement("small");
+      expiry.textContent = trashExpiryLabel(item);
+      const arrow = document.createElement("span");
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "›";
+      copy.append(title, summary, expiry);
+      button.append(copy, arrow);
+      if (focusedId === item.id) queueMicrotask(() => button.focus({ preventScroll: true }));
+      return button;
+    }));
+    return;
+  }
+  document.getElementById("trash-detail-title").textContent = entry.entity.title;
+  const completed = entry.steps.filter(isTaskCompleted).length;
+  document.getElementById("trash-detail-summary").textContent = trashEntrySummary(entry)
+    + (completed ? ` · Завершено — ${completed}` : "");
+  document.getElementById("trash-detail-deleted").textContent = `Видалено ${trashDateFormat.format(Date.parse(entry.createdAt))}`;
+  document.getElementById("trash-detail-expiration").textContent = trashExpiryLabel(entry);
+  const description = document.getElementById("trash-detail-description");
+  description.textContent = entry.entity.description;
+  description.hidden = !entry.entity.description;
+  const missingParent = entry.type === "step" && !projects.some(project => project.id === entry.entity.projectId);
+  const parentEntry = missingParent && trashView.entries.find(item => item.type === "project" && item.entity.id === entry.entity.projectId);
+  const help = document.getElementById("trash-parent-help");
+  help.hidden = !missingParent;
+  help.textContent = parentEntry ? "Проєкт у кошику. Відновіть спочатку проєкт або відновіть крок як окреме завдання."
+    : "Проєкт видалено. Цей крок можна відновити як окреме завдання.";
+  const parentButton = document.getElementById("trash-parent");
+  parentButton.hidden = !parentEntry;
+  parentButton.dataset.trashId = parentEntry?.id || "";
+  const restore = document.getElementById("trash-restore");
+  restore.textContent = missingParent ? "Відновити як окреме завдання"
+    : entry.steps.length ? "Відновити проєкт і кроки" : "Відновити";
+  restore.dataset.standalone = String(missingParent);
+}
+
+async function inspectTrash() {
+  clearTimeout(trashExpiryTimer);
+  try {
+    trashView = await trashDb.inspect();
+    renderTrash();
+  } catch (error) {
+    if (!trashScreen.hidden && localDateValue() === currentLocalDate) toast("Не вдалося прочитати кошик");
+  } finally {
+    clearTimeout(trashExpiryTimer);
+    const next = trashView.entries.reduce((time, entry) => Math.min(time, trashExpiresAt(entry, trashView.days)), Infinity);
+    trashExpiryTimer = setTimeout(inspectTrash, Math.min(60000, Math.max(1000, next - Date.now())));
+  }
+}
+
+function confirmTrashAction(title, description, label) {
+  document.getElementById("trash-confirm-title").textContent = title;
+  document.getElementById("trash-confirm-copy").textContent = description;
+  document.getElementById("trash-confirm-yes").textContent = label;
+  trashConfirmDialog.returnValue = "";
+  trashConfirmDialog.showModal();
+  return new Promise(resolve => {
+    trashConfirmDialog.addEventListener("close", () => resolve(trashConfirmDialog.returnValue === "yes"), { once: true });
+  });
+}
+
+async function runTrashAction(action) {
+  if (trashBusy) return;
+  trashBusy = true;
+  try { await action(); await inspectTrash(); }
+  catch (_error) { toast("Не вдалося виконати дію в кошику"); }
+  finally { trashBusy = false; }
+}
+
+function trashBack() {
+  if (!trashMenu.hidden) { setTrashMenu(false); trashMenuTrigger.focus(); }
+  else if (trashDetailId) {
+    if (!mobileNavigationEnabled() && history.state?.trashDetailId) history.back();
+    else showTrashView();
+  } else closeTrash();
+}
+
+document.getElementById("trash-open").addEventListener("click", () => openTrash());
+document.getElementById("trash-back").addEventListener("click", trashBack);
+trashMenuTrigger.addEventListener("click", () => setTrashMenu(trashMenu.hidden));
+trashScreen.addEventListener("click", event => {
+  const id = event.target.closest("[data-trash-id]")?.dataset.trashId;
+  if (id) {
+    showTrashView(id);
+    if (!mobileNavigationEnabled()) history.pushState({ trash: true, trashDetailId: id }, "");
+  }
+  if (!event.target.closest("#trash-menu, #trash-menu-trigger")) setTrashMenu(false);
+});
+document.getElementById("trash-restore").addEventListener("click", event => {
+  const standalone = event.currentTarget.dataset.standalone === "true";
+  void runTrashAction(async () => {
+    if (await restoreTrashEntries([trashDetailId], { standalone })) trashBack();
+  });
+});
+document.getElementById("trash-remove").addEventListener("click", () => {
+  const id = trashDetailId;
+  void runTrashAction(async () => {
+    if (await confirmTrashAction("Видалити назавжди?", "Запис і всі вкладені кроки буде остаточно видалено.", "Видалити назавжди")) {
+      await trashDb.remove([id]);
+      trashBack();
+      toast("Запис видалено назавжди");
+    }
+  });
+});
+document.getElementById("trash-clear").addEventListener("click", () => {
+  void runTrashAction(async () => {
+    await inspectTrash();
+    const ids = trashView.entries.map(entry => entry.id);
+    if (ids.length && await confirmTrashAction("Очистити кошик?",
+      `Кількість записів для остаточного видалення — ${ids.length}. Разом із проєктами видаляться їхні вкладені кроки.`,
+      "Видалити назавжди")) {
+      await trashDb.remove(ids);
+      toast("Кошик очищено");
+    }
+  });
+});
+document.getElementById("trash-retention-open").addEventListener("click", () => {
+  trashRetentionDialog.querySelector(`input[value="${trashView.days}"]`).checked = true;
+  trashRetentionDialog.showModal();
+});
+document.getElementById("trash-retention-cancel").addEventListener("click", () => trashRetentionDialog.close());
+document.getElementById("trash-retention-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const days = Number(new FormData(event.currentTarget).get("days"));
+  void runTrashAction(async () => {
+    let ids = await trashDb.setRetention(days);
+    while (ids.length) {
+      if (!await confirmTrashAction("Скоротити строк зберігання?",
+        `Одразу буде остаточно видалено записів — ${ids.length}.`, "Зберегти")) return;
+      ids = await trashDb.setRetention(days, ids);
+    }
+    trashRetentionDialog.close();
+    toast("Строк зберігання збережено");
+  });
 });
 
 initializeApp({ openStartScreen: true }).then(() => {

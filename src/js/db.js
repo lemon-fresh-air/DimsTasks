@@ -1,6 +1,6 @@
 const DB_NAME = "dims-tasks-db";
-const DB_VERSION = 3;
-const STORE_NAMES = ["lists", "sections", "projects", "tasks", "settings"];
+const DB_VERSION = 4;
+const STORE_NAMES = ["lists", "sections", "projects", "tasks", "settings", "trash"];
 const INBOX_LIST_ID = "system-list-inbox";
 const TODAY_LIST_ID = "system-list-today";
 const TOMORROW_LIST_ID = "system-list-tomorrow";
@@ -213,6 +213,7 @@ const appDb = {
         cursor.continue();
       };
     }
+    if (selection.completed && selection.active && selection.lists && selection.projects && selection.settings) stores.trash.clear();
     if (selection.settings) stores.settings.clear();
     else if (selection.active) {
       const settingsRequest = stores.settings.openCursor();
@@ -265,7 +266,7 @@ const appDb = {
 const taskDb = {
   all: () => appDb.all("tasks"),
   put: task => appDb.put("tasks", task),
-  delete: id => appDb.delete("tasks", id),
+  delete: id => taskDb.deleteMany([id]),
   putMany: tasks => transact("tasks", "readwrite", (_tx, stores) => {
     for (const task of tasks) stores.tasks.put(task);
   }),
@@ -340,9 +341,7 @@ const taskDb = {
       };
     };
   }),
-  deleteMany: ids => transact("tasks", "readwrite", (_tx, stores) => {
-    for (const id of ids) stores.tasks.delete(id);
-  }),
+  deleteMany: ids => moveToTrash({ taskIds: ids }),
   replaceAll: tasks => transact("tasks", "readwrite", (_tx, stores) => {
     stores.tasks.clear();
     for (const task of tasks) stores.tasks.put(task);
@@ -401,12 +400,15 @@ const listDb = {
 };
 
 const sectionDb = {
-  applyChanges: ({ sections = [], tasks = [], deletedSectionIds = [], deletedTaskIds = [] }) => transact(["sections", "tasks"], "readwrite", (_tx, stores) => {
-    for (const section of sections) stores.sections.put(section);
-    for (const task of tasks) stores.tasks.put(task);
-    for (const id of deletedSectionIds) stores.sections.delete(id);
-    for (const id of deletedTaskIds) stores.tasks.delete(id);
-  }),
+  applyChanges: ({ sections = [], tasks = [], deletedSectionIds = [], deletedTaskIds = [] }) => {
+    const update = stores => {
+      for (const section of sections) stores.sections.put(section);
+      for (const task of tasks) stores.tasks.put(task);
+      for (const id of deletedSectionIds) stores.sections.delete(id);
+    };
+    return deletedTaskIds.length ? moveToTrash({ taskIds: deletedTaskIds, update })
+      : transact(["sections", "tasks"], "readwrite", (_tx, stores) => update(stores));
+  },
   all: () => appDb.all("sections"),
   put: section => appDb.put("sections", section),
   putMany: sections => transact("sections", "readwrite", (_tx, stores) => {
@@ -426,11 +428,14 @@ const sectionDb = {
 const projectDb = {
   all: () => appDb.all("projects"),
   put: project => appDb.put("projects", project),
-  putWithTasks: (project, changed, deletedTaskIds = []) => transact(["projects", "tasks"], "readwrite", (_tx, stores) => {
-    stores.projects.put(project);
-    for (const task of changed) stores.tasks.put(task);
-    for (const id of deletedTaskIds) stores.tasks.delete(id);
-  }),
+  putWithTasks: (project, changed, deletedTaskIds = []) => {
+    const update = stores => {
+      stores.projects.put(project);
+      for (const task of changed) stores.tasks.put(task);
+    };
+    return deletedTaskIds.length ? moveToTrash({ taskIds: deletedTaskIds, update })
+      : transact(["projects", "tasks"], "readwrite", (_tx, stores) => update(stores));
+  },
   createFromSteps: (sourceProjectId, project, steps) => transact(["projects", "tasks"], "readwrite", (tx, stores) => {
     const sourceRequest = stores.projects.get(sourceProjectId);
     sourceRequest.onsuccess = () => {
@@ -449,16 +454,27 @@ const projectDb = {
       }
     };
   }),
-  convertToTask: (projectId, task, updates, deletedIds) => transact(["projects", "tasks"], "readwrite", (tx, stores) => {
-    const request = stores.projects.get(projectId);
-    request.onsuccess = () => {
-      if (!request.result || request.result.status !== "active") { tx.abort(); return; }
+  convertToTask: (projectId, task, updates, deletedIds, trashSteps) => {
+    const convert = stores => {
       stores.tasks.add(task);
       for (const updated of updates) stores.tasks.put(updated);
-      for (const id of deletedIds) stores.tasks.delete(id);
       stores.projects.delete(projectId);
     };
-  }),
+    if (trashSteps) return moveToTrash({ taskIds: deletedIds, update: (stores, _tx, data) => {
+      if (!data.projects.some(project => project.id === projectId && project.status === "active")) {
+        throw new Error("Проєкт уже змінено");
+      }
+      convert(stores);
+    } });
+    return transact(["projects", "tasks"], "readwrite", (tx, stores) => {
+      const request = stores.projects.get(projectId);
+      request.onsuccess = () => {
+        if (!request.result || request.result.status !== "active") { tx.abort(); return; }
+        convert(stores);
+        for (const id of deletedIds) stores.tasks.delete(id);
+      };
+    });
+  },
   convertTask: (taskId, project) => transact(["projects", "tasks", "lists", "sections"], "readwrite", (tx, stores) => {
     const request = stores.tasks.get(taskId);
     request.onsuccess = () => {
@@ -527,32 +543,7 @@ const projectDb = {
       cursor.continue();
     };
   }),
-  deleteManyWithTasks: (projectIds, updatedAt, detachTasks) => transact(["projects", "tasks"], "readwrite", (_tx, stores) => {
-    const ids = new Set(projectIds);
-    const request = stores.tasks.openCursor();
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) return;
-      if (ids.has(cursor.value.projectId)) {
-        if (detachTasks) cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt });
-        else cursor.delete();
-      }
-      cursor.continue();
-    };
-    for (const projectId of ids) stores.projects.delete(projectId);
-  }),
-  deleteAndDetachTasks: (projectId, updatedAt) => transact(["projects", "tasks"], "readwrite", (_tx, stores) => {
-    const request = stores.tasks.index("by-project").openCursor(IDBKeyRange.only(projectId));
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) {
-        stores.projects.delete(projectId);
-        return;
-      }
-      cursor.update({ ...cursor.value, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt });
-      cursor.continue();
-    };
-  })
+  deleteManyWithTasks: (projectIds, updatedAt, detachTasks) => moveToTrash({ projectIds, detachTasks, deletedAt: updatedAt })
 };
 
 function updateWorkflowSettings(changes) {
@@ -634,28 +625,32 @@ const settingsDb = {
       };
     };
   }),
-  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = []) => transact(["settings", "tasks"], "readwrite", (tx, stores) => {
-    if (localDateValue() !== currentLocalDate) throw new Error("Настала нова доба");
-    if (layout && (layout.date !== date || !isValidDayPlanShape({ ...layout, id: dayPlanId(date) }))) {
-      throw new Error("Денне компонування більше не актуальне");
-    }
-    const key = dayPlanId(date);
-    const request = stores.settings.get(key);
-    request.onsuccess = () => {
-      const current = request.result || null;
-      const shape = value => value ? JSON.stringify({ date: value.date, groups: value.groups, items: value.items }) : null;
-      if (localDateValue() !== currentLocalDate || shape(current) !== shape(expected)) { tx.abort(); return; }
-      if (layout) {
-        const now = new Date().toISOString();
-        stores.settings.put({ id: key, entityVersion: 1, date,
-          groups: layout.groups, items: layout.items, createdAt: current?.createdAt || now, updatedAt: now });
-      } else if (current) stores.settings.delete(key);
-      for (const change of taskChanges) {
-        if (change.remove) stores.tasks.delete(change.id);
-        else stores.tasks.put(change);
+  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = []) => {
+    const removed = taskChanges.filter(change => change.remove).map(change => change.id);
+    const update = (stores, tx) => {
+      if (localDateValue() !== currentLocalDate) throw new Error("Настала нова доба");
+      if (layout && (layout.date !== date || !isValidDayPlanShape({ ...layout, id: dayPlanId(date) }))) {
+        throw new Error("Денне компонування більше не актуальне");
       }
+      const key = dayPlanId(date);
+      const request = stores.settings.get(key);
+      request.onsuccess = () => {
+        const current = request.result || null;
+        const shape = value => value ? JSON.stringify({ date: value.date, groups: value.groups, items: value.items }) : null;
+        if (localDateValue() !== currentLocalDate || shape(current) !== shape(expected)) { tx.abort(); return; }
+        if (layout) {
+          const now = new Date().toISOString();
+          stores.settings.put({ id: key, entityVersion: 1, date,
+            groups: layout.groups, items: layout.items, createdAt: current?.createdAt || now, updatedAt: now });
+        } else if (current) stores.settings.delete(key);
+        for (const change of taskChanges) {
+          if (!change.remove) stores.tasks.put(change);
+        }
+      };
     };
-  }),
+    return removed.length ? moveToTrash({ taskIds: removed, update })
+      : transact(["settings", "tasks"], "readwrite", (tx, stores) => update(stores, tx));
+  },
   saveTodayLayout: (layout, date) => transact("settings", "readwrite", (tx, stores) => {
     if (localDateValue() !== currentLocalDate) throw new Error("Настала нова доба");
     if (layout && (layout.date !== date || !isValidDayPlanShape({ ...layout, id: dayPlanId(date) }))) {
@@ -809,3 +804,165 @@ const settingsDb = {
   }
 };
 
+
+async function trashTransaction(names, action, readNames = names) {
+  let result, failure;
+  try {
+    await transact(names, "readwrite", (tx, stores) => {
+      const data = {};
+      let pending = readNames.length;
+      for (const name of readNames) {
+        const request = stores[name].getAll();
+        request.onsuccess = () => {
+          data[name] = request.result;
+          if (--pending) return;
+          try { result = action(data, stores, tx); }
+          catch (error) { failure = error; tx.abort(); }
+        };
+      }
+    });
+  } catch (error) { throw failure || error; }
+  return result;
+}
+
+function moveToTrash({ taskIds = [], projectIds = [], detachTasks = false, deletedAt = nowIso(), update }) {
+  const selectedTasks = new Set(taskIds);
+  const selectedProjects = new Set(projectIds);
+  return trashTransaction(STORE_NAMES, (data, stores, tx) => {
+    const deletedProjects = data.projects.filter(project => selectedProjects.has(project.id));
+    const projectIds = new Set(deletedProjects.map(project => project.id));
+    const deletedTasks = data.tasks.filter(task => selectedTasks.has(task.id) || !detachTasks && projectIds.has(task.projectId));
+    const removedIds = new Set(deletedTasks.map(task => task.id));
+    const plans = data.settings.filter(record => record.id.startsWith("day-plan:") && isValidDayPlanShape(record));
+    const overview = data.settings.find(record => record.id === PROJECT_OVERVIEW_SECTIONS_ID);
+    const makeEntry = (type, entity, steps = []) => {
+      const ids = new Set(type === "project" ? steps.map(step => step.id) : [entity.id]);
+      const dayPlacements = plans.flatMap(plan => {
+        const groups = plan.groups.filter(group => group.taskIds.some(id => ids.has(id)))
+          .map(group => ({ ...group, taskIds: group.taskIds.filter(id => ids.has(id)),
+            removed: group.taskIds.every(id => removedIds.has(id)) }));
+        const groupIds = new Set(groups.map(group => group.id));
+        const items = plan.items.flatMap((item, index) =>
+          (item.type === "group" ? groupIds.has(item.id) : ids.has(item.id)) ? [{ ...item, index }] : []);
+        return items.length ? [{ date: plan.date, groups, items }] : [];
+      });
+      const projectSection = type === "project" ? overview?.sections.find(section => section.projectIds.includes(entity.id)) : null;
+      const sourceTitle = type === "step" ? data.projects.find(project => project.id === entity.projectId)?.title
+        : entity.listId === INBOX_LIST_ID ? "Нові" : data.lists.find(list => list.id === entity.listId)?.title;
+      return { id: crypto.randomUUID(), type, entity, steps, sourceTitle: sourceTitle || "",
+        createdAt: deletedAt, updatedAt: deletedAt, dayPlacements, overviewSectionId: projectSection?.id ?? null };
+    };
+    const entries = deletedProjects.map(project => makeEntry("project", project, deletedTasks.filter(task => task.projectId === project.id)));
+    for (const task of deletedTasks) {
+      if (!projectIds.has(task.projectId)) entries.push(makeEntry(task.projectId ? "step" : "task", task));
+    }
+    update?.(stores, tx, data);
+    for (const entry of entries) stores.trash.add(entry);
+    for (const task of deletedTasks) stores.tasks.delete(task.id);
+    for (const project of deletedProjects) stores.projects.delete(project.id);
+    if (detachTasks) for (const task of data.tasks) {
+      if (projectIds.has(task.projectId) && !removedIds.has(task.id)) stores.tasks.put({ ...detachTrashStep(task), updatedAt: deletedAt });
+    }
+    for (const plan of plans) {
+      const groups = plan.groups.map(group => ({ ...group, taskIds: group.taskIds.filter(id => !removedIds.has(id)) }))
+        .filter(group => group.taskIds.length);
+      const groupIds = new Set(groups.map(group => group.id));
+      const items = plan.items.filter(item => item.type === "group" ? groupIds.has(item.id) : !removedIds.has(item.id));
+      if (items.length !== plan.items.length || groups.some((group, index) => group.taskIds.length !== plan.groups[index]?.taskIds.length)) {
+        if (items.length) stores.settings.put({ ...plan, groups, items, updatedAt: deletedAt });
+        else stores.settings.delete(plan.id);
+      }
+    }
+    if (overview?.sections.some(section => section.projectIds.some(id => projectIds.has(id)))) {
+      const sections = overview.sections.map(section => ({ ...section, projectIds: section.projectIds.filter(id => !projectIds.has(id)) }));
+      stores.settings.put({ ...overview, sections, updatedAt: deletedAt });
+    }
+    return entries.map(entry => entry.id);
+  }, ["tasks", "projects", "settings", "lists"]);
+}
+
+function restoreTrashPlacements(entries, data, stores, restoredTasks, projects, { toGroup, recreateGroups }) {
+  const now = nowIso();
+  const current = new Map(data.settings.map(record => [record.id, record]));
+  const visible = visibleProjectTasks([...data.tasks, ...restoredTasks], projects);
+  for (const date of new Set(entries.flatMap(entry => entry.dayPlacements.map(placement => placement.date)))) {
+    const id = dayPlanId(date);
+    const plan = current.get(id);
+    const groups = (plan?.groups || []).map(group => ({ ...group, taskIds: [...group.taskIds] }));
+    const items = [...(plan?.items || [])];
+    const placements = entries.flatMap(entry => entry.dayPlacements.filter(placement => placement.date === date));
+    const eligible = new Set(visible.filter(task => isTaskInDayPlan(task, date, localDateValue())).map(task => task.id));
+    for (const placement of placements) for (const item of placement.items) {
+      const itemToInsert = { type: item.type, id: item.id };
+      if (item.type === "group") {
+        const original = placement.groups.find(group => group.id === item.id);
+        const ids = original.taskIds.filter(id => eligible.has(id));
+        if (!ids.length) continue;
+        const existing = toGroup && groups.find(group => group.id === item.id);
+        if (existing) { existing.taskIds.push(...ids.filter(id => !existing.taskIds.includes(id))); continue; }
+        const colorTaken = groups.some(group => group.color === original.color);
+        if (toGroup && recreateGroups && original.removed && !colorTaken) {
+          const { removed, ...group } = original;
+          groups.push({ ...group, taskIds: ids });
+        } else {
+          for (const taskId of ids.filter(id => !items.some(item => item.type === "task" && item.id === id))) {
+            items.push({ type: "task", id: taskId });
+          }
+          continue;
+        }
+      }
+      if (itemToInsert.type === "task" && !eligible.has(itemToInsert.id)) continue;
+      if (!items.some(item => item.type === itemToInsert.type && item.id === itemToInsert.id)) {
+        items.splice(Math.min(item.index, items.length), 0, itemToInsert);
+      }
+    }
+    if (items.length) stores.settings.put({ id, date, entityVersion: 1, groups, items,
+      createdAt: plan?.createdAt || now, updatedAt: now });
+  }
+  const overview = current.get(PROJECT_OVERVIEW_SECTIONS_ID);
+  const membership = entries.filter(entry => entry.type === "project" && entry.overviewSectionId);
+  if (overview && membership.length) {
+    const assigned = new Set(overview.sections.flatMap(section => section.projectIds));
+    const sections = overview.sections.map(section => ({ ...section, projectIds: [...section.projectIds,
+      ...membership.filter(entry => entry.overviewSectionId === section.id && !assigned.has(entry.entity.id)).map(entry => entry.entity.id)] }));
+    stores.settings.put({ ...overview, sections, updatedAt: now });
+  }
+}
+
+const trashDb = {
+  restore: (ids, { standalone = false, toGroup = true, recreateGroups = false } = {}) =>
+    trashTransaction(STORE_NAMES, (data, stores) => {
+      const { entries, restoredProjects, restoredTasks, projects } = planTrashRestore(data, ids, { standalone });
+      for (const project of restoredProjects) stores.projects.add(project);
+      for (const task of restoredTasks) stores.tasks.add(task);
+      restoreTrashPlacements(entries, data, stores, restoredTasks, projects, { toGroup, recreateGroups });
+      for (const entry of entries) stores.trash.delete(entry.id);
+    }),
+  inspect: () => trashTransaction(["settings", "trash"], (data, stores) => {
+    const days = trashRetention(data.settings);
+    const now = Date.now();
+    const entries = data.trash.filter(entry => {
+      if (trashExpiresAt(entry, days) > now) return true;
+      stores.trash.delete(entry.id);
+      return false;
+    }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return { days, entries };
+  }),
+  remove: ids => transact("trash", "readwrite", (_tx, stores) => {
+    for (const id of ids) stores.trash.delete(id);
+  }),
+  setRetention: (days, confirmedIds = []) => trashTransaction(["settings", "trash"], (data, stores) => {
+    if (!TRASH_RETENTION_DAYS.includes(days)) throw new Error("Некоректний строк зберігання");
+    const now = Date.now();
+    const previous = trashRetention(data.settings);
+    const expired = data.trash.filter(entry => trashExpiresAt(entry, previous) <= now);
+    const removed = data.trash.filter(entry => trashExpiresAt(entry, previous) > now && trashExpiresAt(entry, days) <= now);
+    const confirmed = new Set(confirmedIds);
+    if (removed.some(entry => !confirmed.has(entry.id))) return removed.map(entry => entry.id);
+    for (const entry of [...expired, ...removed]) stores.trash.delete(entry.id);
+    const updatedAt = new Date(now).toISOString();
+    const record = data.settings.find(record => record.id === TRASH_RETENTION_ID);
+    stores.settings.put({ id: TRASH_RETENTION_ID, entityVersion: 1, days, createdAt: record?.createdAt || updatedAt, updatedAt });
+    return [];
+  })
+};

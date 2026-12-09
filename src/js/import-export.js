@@ -1,6 +1,6 @@
 const BACKUP_FORMAT = "local-first-pwa-backup";
 const APP_ID = "dims-tasks";
-const BACKUP_FORMAT_VERSION = 33;
+const BACKUP_FORMAT_VERSION = 34;
 const LIST_ARCHIVE_BACKUP_VERSION = 32;
 const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 
@@ -77,15 +77,20 @@ function preserveBackupNaming(data, localRecord) {
   return withBackupNaming(data, incoming?.prefix || localRecord.prefix, localRecord.nextVersion, localRecord);
 }
 
-function validateBackupData(data, { strict = true } = {}) {
-  if (!data || typeof data !== "object" || !STORE_NAMES.every(name => Array.isArray(data[name]))) throw new Error("Копія має неповну структуру даних");
-  for (const name of STORE_NAMES) {
+function validateBackupData(data, { strict = true, snapshots = false } = {}) {
+  const names = snapshots ? ["tasks", "projects"] : STORE_NAMES;
+  if (!data || typeof data !== "object" || !names.every(name => Array.isArray(data[name]))) throw new Error("Копія має неповну структуру даних");
+  for (const name of names) {
     const ids = new Set();
     for (const record of data[name]) {
       if (!record || typeof record !== "object" || Array.isArray(record) || typeof record.id !== "string" || !record.id || typeof record.createdAt !== "string") throw new Error(`Пошкоджений запис у «${name}»`);
       if (ids.has(record.id)) throw new Error(`Повторний id у «${name}»: ${record.id}`);
       ids.add(record.id);
       if (!strict) continue;
+      if (name === "trash") { validateTrashBackupEntry(record); continue; }
+      if (name === "settings" && record.id === TRASH_RETENTION_ID && !TRASH_RETENTION_DAYS.includes(record.days)) {
+        throw new Error("Некоректний строк зберігання кошика");
+      }
       if ((name === "tasks" || name === "projects") && record.isFavorite !== undefined && typeof record.isFavorite !== "boolean") {
         throw new Error("Некоректна позначка улюбленого");
       }
@@ -100,7 +105,7 @@ function validateBackupData(data, { strict = true } = {}) {
       if (name === "settings" && record.id === "today-layout") throw new Error("Застарілий формат денного плану");
     }
   }
-  if (!strict) return data;
+  if (!strict || snapshots) return data;
   const listIds = new Set(data.lists.map(item => item.id));
   const projectIds = new Set(data.projects.map(item => item.id));
   const sections = new Map(data.sections.map(item => [item.id, item]));
@@ -112,12 +117,40 @@ function validateBackupData(data, { strict = true } = {}) {
   return data;
 }
 
+function validateTrashBackupEntry(entry) {
+  const project = entry.type === "project";
+  const task = entry.entity;
+  const invalid = () => { throw new Error("Некоректний запис кошика"); };
+  if (!["task", "step", "project"].includes(entry.type) || !validIso(entry.createdAt)
+    || entry.updatedAt !== entry.createdAt || !task || typeof entry.sourceTitle !== "string"
+    || !validOptionalId(entry.overviewSectionId) || !Array.isArray(entry.steps)
+    || (!project && (entry.steps.length > 0 || entry.overviewSectionId || Boolean(task.projectId) !== (entry.type === "step")))
+    || (project && entry.steps.some(step => step?.projectId !== task.id)) || !Array.isArray(entry.dayPlacements)) invalid();
+  validateBackupData({ tasks: project ? entry.steps : [task], projects: project ? [task] : [] }, { snapshots: true });
+  const taskIds = new Set((project ? entry.steps : [task]).map(task => task.id));
+  const dates = new Set();
+  for (const placement of entry.dayPlacements) {
+    if (!placement?.date || !validDate(placement.date) || dates.has(placement.date)
+      || !Array.isArray(placement.items) || !Array.isArray(placement.groups)
+      || !placement.items.every(item => item && validPosition(item.index) && (item.type !== "task" || taskIds.has(item.id)))
+      || !placement.groups.every(group => typeof group?.removed === "boolean" && Array.isArray(group.taskIds)
+        && group.taskIds.every(id => taskIds.has(id)))
+      || !isValidDayPlanShape({ ...placement, id: dayPlanId(placement.date) })) invalid();
+    dates.add(placement.date);
+  }
+}
+
+function removeExpiredBackupTrash(data, now = Date.now()) {
+  const days = trashRetention(data.settings);
+  return { ...data, trash: data.trash.filter(entry => trashExpiresAt(entry, days) > now) };
+}
+
 function mergeBackupData(local, incoming) {
   const merged = {};
   const changes = { added: 0, updated: 0, kept: 0 };
   for (const name of STORE_NAMES) {
-    const records = new Map(local[name].map(record => [record.id, record]));
-    for (const record of incoming[name]) {
+    const records = new Map((local[name] || []).map(record => [record.id, record]));
+    for (const record of incoming[name] || []) {
       const existing = records.get(record.id);
       if (!existing) { records.set(record.id, record); changes.added++; }
       else if (String(record.updatedAt || "") > String(existing.updatedAt || "")) { records.set(record.id, record); changes.updated++; }
@@ -127,7 +160,7 @@ function mergeBackupData(local, incoming) {
   }
   const reconciled = normalizeBackupTodayLayout(normalizeBackupProjectListSections(preserveBackupNaming(merged, backupNamingRecord(local))));
   validateBackupData(reconciled);
-  return { data: reconciled, changes };
+  return { data: removeExpiredBackupTrash(reconciled), changes };
 }
 
 function normalizeOlderBackup(data) {
@@ -159,7 +192,7 @@ function normalizeOlderBackup(data) {
     ...(record.id === "backup-naming" ? { prefix: normalizeBackupPrefix(record.prefix), nextVersion: Number.isSafeInteger(record.nextVersion) && record.nextVersion > 0 ? record.nextVersion : 1 } : {}),
     ...(record.id === "navigation" ? { startScreen: ["today", "upcoming", "projects", "inbox", "overview"].includes(record.startScreen) ? record.startScreen : "inbox" } : {})
   }));
-  return { lists, sections, projects, tasks, settings };
+  return { lists, sections, projects, tasks, settings, trash: [] };
 }
 
 function normalizeBackupProjectListSections(data) {
@@ -174,6 +207,9 @@ function completeBackupFields(data) {
     sections: data.sections.map(record => createSection(record)),
     projects: data.projects.map(record => createProject(record)),
     tasks: data.tasks.map(record => createTask(record)),
+    trash: (data.trash || []).map(entry => ({ ...entry,
+      entity: entry.type === "project" ? createProject(entry.entity) : createTask(entry.entity),
+      steps: entry.steps.map(step => createTask(step)) })),
     settings: data.settings.map(record => ({ ...record, entityVersion: record.entityVersion || 1,
       updatedAt: record.updatedAt || record.createdAt,
       ...(record.id === "appearance" ? { theme: record.theme === "dark" ? "dark" : "light", useSystemTheme: record.useSystemTheme !== false } : {}) }))
@@ -182,7 +218,11 @@ function completeBackupFields(data) {
 
 async function prepareBackup({ prefix = "Dimstasks", version = 1 } = {}) {
   const snapshot = normalizeBackupProjectListSections(completeBackupFields(await appDb.exportAll()));
-  const data = validateBackupData(normalizeBackupTodayLayout(withBackupNaming(snapshot, prefix, version + 1)));
+  if (!snapshot.settings.some(record => record.id === TRASH_RETENTION_ID)) {
+    const now = new Date().toISOString();
+    snapshot.settings.push({ id: TRASH_RETENTION_ID, entityVersion: 1, days: DEFAULT_TRASH_RETENTION, createdAt: now, updatedAt: now });
+  }
+  const data = removeExpiredBackupTrash(validateBackupData(normalizeBackupTodayLayout(withBackupNaming(snapshot, prefix, version + 1))));
   const payload = { format: BACKUP_FORMAT, appId: APP_ID, formatVersion: BACKUP_FORMAT_VERSION, databaseVersion: DB_VERSION, exportedAt: new Date().toISOString(), data };
   const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
   if (blob.size > BACKUP_MAX_BYTES) throw new Error("Копія завелика для імпорту (понад 50 МБ)");
@@ -213,6 +253,9 @@ async function readBackup(file) {
     data = { lists: [], sections: [], projects: [], tasks: data.tasks.map(task => createTask({ ...task, status: task.done ? "completed" : "active" })), settings: [] };
   }
   else if (version === 2 && ["lists", "sections", "projects", "tasks"].every(name => Array.isArray(data?.[name]))) data = { ...data, settings: [] };
+  if (version < 34 && Array.isArray(data?.settings)) {
+    data = { ...data, trash: [], settings: data.settings.filter(record => record?.id !== TRASH_RETENTION_ID) };
+  }
   validateBackupData(data, { strict: version >= 26 });
   if (version >= LIST_ARCHIVE_BACKUP_VERSION) {
     for (const list of data.lists) {
@@ -235,7 +278,7 @@ async function readBackup(file) {
     const naming = backupNamingRecord(data);
     data = withBackupNaming(data, naming?.prefix || fileNumber.prefix, fileNumber.nextVersion);
   }
-  return { data, formatVersion: version, exportedAt: validIso(value.exportedAt) ? value.exportedAt : null };
+  return { data: removeExpiredBackupTrash(data), formatVersion: version, exportedAt: validIso(value.exportedAt) ? value.exportedAt : null };
 }
 async function parseBackup(file) { return (await readBackup(file)).data; }
 

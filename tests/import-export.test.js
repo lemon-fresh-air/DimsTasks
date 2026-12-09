@@ -9,9 +9,9 @@ const importExport = fs.readFileSync(path.join(__dirname, "..", "src", "js", "im
 const context = vm.createContext({
   crypto: { randomUUID: () => "generated-id" },
   INBOX_LIST_ID: "inbox",
-  DB_VERSION: 3,
+  DB_VERSION: 4,
   CALENDAR_RANGE_MODES: ["month", "3-weeks", "2-weeks", "1-week"],
-  STORE_NAMES: ["lists", "sections", "projects", "tasks", "settings"],
+  STORE_NAMES: ["lists", "sections", "projects", "tasks", "settings", "trash"],
   appDb: {},
   Blob,
   URL: { createObjectURL: () => "blob:test", revokeObjectURL: () => {} },
@@ -48,6 +48,7 @@ test("overview section backup retains grouping and rejects duplicate memberships
 });
 
 const data = {
+  trash: [],
   lists: [{ ...base("inbox"), title: "Інбокс", description: "", kind: "inbox", isListArchived: false, position: 0 }],
   sections: [], projects: [],
   tasks: [{ ...base("late"), listId: "inbox", sectionId: null, projectId: null, title: "Пізно", description: "", status: "active", completedAt: null, dueDate: null, dueTime: null, position: 0, todayPosition: 2, projectPosition: null, returnedToInboxAt: "2026-01-02T00:00:00.000Z" }],
@@ -475,7 +476,7 @@ test("backup 31 round-trips valid project list sections and safely reads older p
   context.appDb.exportAll = async () => current;
   t.after(() => { delete context.appDb.exportAll; });
   const payload = JSON.parse(await (await prepareBackup()).blob.text());
-  assert.equal(payload.formatVersion, 33);
+  assert.equal(payload.formatVersion, 34);
   assert.equal(payload.data.projects[0].defaultListSectionId, "prep");
   const imported = await parseBackup(file(payload));
   assert.equal(imported.projects[0].defaultListSectionId, "prep");
@@ -566,4 +567,32 @@ test("backup preserves task and project favorites and defaults legacy records to
 
   payload.data.tasks[0].isFavorite = "true";
   await assert.rejects(parseBackup(file(payload)), /Некоректна позначка улюбленого/);
+});
+
+test("backup 34 validates trash snapshots and preserves original deletion time", async () => {
+  const { createTask, createProject, trashRetention, trashExpiresAt } = vm.runInContext(
+    "({ createTask, createProject, trashRetention, trashExpiresAt })", context);
+  const deletion = new Date(Date.now() - 86400000).toISOString();
+  const old = new Date(Date.now() - 3 * 86400000).toISOString();
+  const makeEntry = (id, createdAt) => ({
+    id, type: "project", createdAt, updatedAt: createdAt,
+    entity: createProject({ id: `project-${id}`, title: "План" }),
+    steps: [createTask({ id: `step-${id}`, listId: "removed-list", projectId: `project-${id}`, title: "Крок" })],
+    sourceTitle: "", dayPlacements: [], overviewSectionId: null
+  });
+  const current = completeBackupFields(structuredClone(data));
+  current.trash = [makeEntry("fresh", deletion), makeEntry("expired", old)];
+  current.settings.push({ ...base("trash-retention"), days: 2 });
+  const payload = { format: "local-first-pwa-backup", appId: "dims-tasks", formatVersion: 34, data: current };
+  const parsed = await parseBackup(file(payload));
+  assert.equal(trashRetention(parsed.settings), 2);
+  assert.equal(parsed.trash.length, 1);
+  assert.equal(parsed.trash[0].createdAt, deletion);
+  assert.equal(parsed.trash[0].steps[0].listId, "removed-list");
+  assert.equal(trashExpiresAt(parsed.trash[0], 2), Date.parse(deletion) + 2 * 86400000);
+  const legacy = await parseBackup(file({ ...payload, formatVersion: 33 }));
+  assert.equal(legacy.trash.length, 0);
+  assert.equal(trashRetention(legacy.settings), 7);
+  current.trash[0].steps[0].projectId = "wrong-parent";
+  await assert.rejects(parseBackup(file(payload)), /Некоректний запис кошика/);
 });

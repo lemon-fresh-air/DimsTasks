@@ -950,3 +950,58 @@ function removeListSections(sectionRecords, taskRecords, listId, selectedIds, de
   return { deletedSectionIds: [...removed], deletedTaskIds: deleteTasks ? members.map(task => task.id) : [],
     tasks: moved.filter((task, index) => task !== taskRecords[index]).map(task => ({ ...task, updatedAt })) };
 }
+
+const TRASH_RETENTION_ID = "trash-retention";
+const TRASH_RETENTION_DAYS = [2, 7, 14, 30];
+const DEFAULT_TRASH_RETENTION = 7;
+
+function trashRetention(settings) {
+  const days = settings.find(record => record.id === TRASH_RETENTION_ID)?.days;
+  return TRASH_RETENTION_DAYS.includes(days) ? days : DEFAULT_TRASH_RETENTION;
+}
+
+function trashExpiresAt(entry, days) {
+  return Date.parse(entry.createdAt) + days * 86400000;
+}
+
+function detachTrashStep(task) {
+  return { ...task, projectId: null, projectSectionId: null, projectPosition: null, showOutsideProject: false };
+}
+
+function restoreTrashTask(task, data, projects, standalone) {
+  const listId = data.lists.some(list => list.id === task.listId) ? task.listId : INBOX_LIST_ID;
+  const sectionId = data.sections.some(section => section.id === task.sectionId && section.listId === listId) ? task.sectionId : null;
+  const project = projects.find(project => project.id === task.projectId);
+  const linked = { ...task, listId, sectionId,
+    projectSectionId: project?.projectSections?.some(section => section.id === task.projectSectionId) ? task.projectSectionId : null };
+  return standalone ? detachTrashStep(linked) : linked;
+}
+
+function planTrashRestore(data, ids, { standalone = false, now = Date.now() } = {}) {
+  const days = trashRetention(data.settings);
+  const entries = [...new Set(ids)].map(id => data.trash.find(entry => entry.id === id));
+  if (!entries.length || entries.some(entry => !entry || trashExpiresAt(entry, days) <= now)) throw new Error("Запису вже немає в кошику");
+  const restoredProjects = [];
+  const listIds = new Set(data.lists.map(list => list.id));
+  for (const entry of entries.filter(entry => entry.type === "project")) {
+    const project = entry.entity;
+    restoredProjects.push({ ...project,
+      lastListId: listIds.has(project.lastListId) ? project.lastListId : null,
+      defaultListId: listIds.has(project.defaultListId) ? project.defaultListId : null,
+      defaultListSectionId: projectDefaultListSectionId(project, data.sections) });
+  }
+  const projects = [...data.projects, ...restoredProjects];
+  const originals = entries.flatMap(entry => entry.type === "project" ? entry.steps : [entry.entity]);
+  if (!standalone && originals.some(task => task.projectId && !projects.some(project => project.id === task.projectId))) {
+    throw new Error("Спочатку відновіть проєкт або відновіть крок як окреме завдання");
+  }
+  const restoredTasks = entries.flatMap(entry => entry.type === "project"
+    ? entry.steps.map(task => restoreTrashTask(task, data, projects, false))
+    : [restoreTrashTask(entry.entity, data, projects, standalone)]);
+  const conflicts = (restored, existing) => new Set(restored.map(record => record.id)).size !== restored.length
+    || restored.some(record => existing.some(current => current.id === record.id));
+  if (conflicts(restoredTasks, data.tasks) || conflicts(restoredProjects, data.projects)) {
+    throw new Error("Запис із таким ідентифікатором уже існує");
+  }
+  return { entries, restoredProjects, restoredTasks, projects };
+}

@@ -688,7 +688,8 @@ async function resolveProjectOverdue(deleteTasks) {
   closeProjectOverdueDialog();
   if (!affected.length) return;
   try {
-    if (deleteTasks) await diagnostics.bind(diagnosticOp, taskDb.deleteMany)(affected.map(task => task.id));
+    let trashIds;
+    if (deleteTasks) trashIds = await diagnostics.bind(diagnosticOp, taskDb.deleteMany)(affected.map(task => task.id));
     else {
       const updatedAt = new Date().toISOString();
       await diagnostics.bind(diagnosticOp, taskDb.putMany)(affected.map(task => ({ ...task, dueDate: null, dueTime: null, updatedAt })));
@@ -701,7 +702,7 @@ async function resolveProjectOverdue(deleteTasks) {
       duration: 3000,
       action: async () => {
         try {
-          if (deleteTasks) await diagnostics.bind(diagnosticOp, taskDb.putMany)(affected);
+          if (deleteTasks) { await restoreTrashEntries(trashIds); return; }
           else {
             const current = await taskDb.all();
             const dates = new Map(affected.map(task => [task.id, task]));
@@ -1206,12 +1207,9 @@ async function deleteProject() {
   if (detachTasks === null) return;
   const now = new Date().toISOString();
   await diagnostics.bind(diagnosticOp, projectDb.deleteManyWithTasks)([project.id], now, detachTasks);
-  tasks = detachTasks
-    ? tasks.map(task => task.projectId === project.id ? { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt: now } : task)
-    : tasks.filter(task => task.projectId !== project.id);
-  projects = projects.filter(item => item.id !== project.id);
-  closeProject();
-  renderCurrentTasks();
+  await closeProject();
+  await loadProjects();
+  await refresh();
   toast(detachTasks ? "Проєкт видалено, завдання збережено" : "Проєкт і його завдання видалено");
 }
 
@@ -1224,19 +1222,13 @@ async function deleteCompletedProjectTasks() {
   const ids = new Set(deleted.map(task => task.id));
   projectEls.deleteCompletedTasks.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.deleteMany)([...ids]);
+    const trashIds = await diagnostics.bind(diagnosticOp, taskDb.deleteMany)([...ids]);
     selectedTaskIds = new Set([...selectedTaskIds].filter(id => !ids.has(id)));
     await refresh();
     renderOpenProject();
-    toast(`Видалено завершених завдань: ${deleted.length}`, { duration: 3000, action: async () => {
-      if (!projects.some(project => project.id === projectId)) { toast("Проєкт уже видалено"); return; }
-      try {
-        await diagnostics.bind(diagnosticOp, taskDb.putMany)(deleted);
-        await refresh();
-        renderOpenProject();
-        toast("Завершені завдання відновлено");
-      } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося відновити завдання"); }
-    } });
+    toast(`Видалено завершених завдань: ${deleted.length}`, {
+      duration: 3000, action: () => restoreTrashEntries(trashIds)
+    });
   } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося видалити завершені завдання"); }
   finally { projectEls.deleteCompletedTasks.disabled = false; }
 }
@@ -1280,7 +1272,7 @@ async function convertOpenProjectToTask() {
   projectEls.convertTask.disabled = true;
   let converted = false;
   try {
-    await diagnostics.bind(diagnosticOp, projectDb.convertToTask)(project.id, plan.task, plan.updates, plan.deletedIds);
+    await diagnostics.bind(diagnosticOp, projectDb.convertToTask)(project.id, plan.task, plan.updates, plan.deletedIds, choice === "delete");
     const replacements = new Map(plan.updates.map(task => [task.id, task]));
     const deleted = new Set(plan.deletedIds);
     tasks = [...tasks.filter(task => !deleted.has(task.id)).map(task => replacements.get(task.id) || task), plan.task].sort(compareTasks);
@@ -1548,13 +1540,9 @@ async function deleteSelectedProjects() {
   if (detachTasks === null) return;
   const now = new Date().toISOString();
   await diagnostics.bind(diagnosticOp, projectDb.deleteManyWithTasks)(ids, now, detachTasks);
-  tasks = detachTasks
-    ? tasks.map(task => ids.has(task.projectId) ? { ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt: now } : task)
-    : tasks.filter(task => !ids.has(task.projectId));
-  projects = projects.filter(project => !ids.has(project.id));
   selectedProjectIds = new Set();
-  renderProjects();
-  renderCurrentTasks();
+  await loadProjects();
+  await refresh();
   toast(detachTasks ? "Проєкти видалено, завдання збережено" : "Проєкти та їхні завдання видалено");
 }
 

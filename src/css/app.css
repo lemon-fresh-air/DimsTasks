@@ -479,6 +479,23 @@ label.settings-row:not(:has(:disabled)),button.settings-row { cursor:pointer; }
 .completed-tasks-icon { width:24px; height:24px; display:grid; place-items:center; justify-self:center; border:2px solid currentColor; border-radius:50%; font-weight:800; }
 .completed-tasks-screen { position:fixed; z-index:46; inset:0; overflow-y:auto; background:var(--bg); color:var(--text); }
 .completed-tasks-screen[hidden] { display:none; }
+.trash-header { position:relative; grid-template-columns:48px minmax(0,1fr) auto; }
+#trash-menu { right:0; width:min(260px,100%); z-index:1; }
+#trash-clear,#trash-remove { color:var(--danger); }
+#trash-screen .settings-row,.trash-retention-options .settings-row { grid-template-columns:minmax(0,1fr) auto; }
+#trash-screen .settings-row > :first-child,.trash-retention-options .settings-row > :first-child { justify-self:start; }
+#trash-retention-open,.trash-list:not(:empty),.trash-detail-copy { border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.trash-list,.trash-empty { margin-top:14px; }
+.trash-list .settings-row + .settings-row { border-top:1px solid var(--line); }
+.trash-list .settings-copy { overflow-wrap:anywhere; }
+.trash-detail:not([hidden]) { display:grid; gap:12px; }
+.trash-detail-copy { padding:16px; overflow-wrap:anywhere; }
+.trash-detail-copy p,.trash-empty p,#trash-parent-help { margin:8px 0 0; color:var(--muted); }
+.trash-description { white-space:pre-wrap; }
+.trash-detail :is(.primary-action,.secondary-action) { width:100%; justify-content:center; }
+.trash-detail button[hidden] { display:none; }
+#trash-confirm-yes { background:var(--danger); color:var(--on-accent); }
+#trash-confirm-copy,#trash-retention-form > p { margin:12px 0; color:var(--muted); }
 .completed-tasks-panel { width:min(100%,760px); min-height:100dvh; margin:0 auto; padding:max(18px,env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
 .completed-tasks-week { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:center; margin-bottom:20px; }
 .completed-tasks-week strong { grid-column:1 / -1; grid-row:1; text-align:center; font-size:1.05rem; }

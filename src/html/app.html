@@ -333,6 +333,7 @@
             </select>
           </label>
           <button id="completed-tasks-open" class="settings-row" type="button" aria-controls="completed-tasks-screen"><span class="completed-tasks-icon" aria-hidden="true">✓</span><span class="settings-copy"><strong>Завершені завдання</strong><small>Історія виконання за тижнями</small></span><span aria-hidden="true">›</span></button>
+          <button id="trash-open" class="settings-row" type="button" aria-controls="trash-screen"><span class="trash-icon" aria-hidden="true"></span><span class="settings-copy"><strong>Кошик</strong><small>Видалені завдання й проєкти</small></span><span aria-hidden="true">›</span></button>
         </div>
       </section>
       <section class="settings-group" aria-labelledby="settings-projects-heading">
@@ -410,7 +411,7 @@
         </div>
       </section>
     </div>
-    <p class="settings-version"><span>Версія 0.40.4 · 10 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.41 · 10 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -429,6 +430,63 @@
     <div class="clear-data-actions"><button id="clear-data-cancel" type="button">Скасувати</button><button id="clear-data-confirm" type="submit" disabled>Стерти дані</button></div>
   </form>
 </dialog>
+<section id="trash-screen" class="completed-tasks-screen" aria-labelledby="trash-title" hidden>
+  <div class="completed-tasks-panel">
+    <header class="settings-header trash-header">
+      <button id="trash-back" class="settings-close" type="button" aria-label="Назад"><span aria-hidden="true"></span></button>
+      <h2 id="trash-title">Кошик</h2>
+      <button id="trash-menu-trigger" class="task-actions-trigger" type="button" aria-label="Дії кошика" aria-haspopup="menu" aria-controls="trash-menu" aria-expanded="false" hidden><span aria-hidden="true"></span></button>
+      <div id="trash-menu" class="task-actions-menu" role="menu" aria-label="Дії кошика" hidden>
+        <button id="trash-clear" class="project-menu-delete" type="button" role="menuitem">Очистити кошик</button>
+      </div>
+    </header>
+    <div id="trash-overview">
+      <button id="trash-retention-open" class="settings-row" type="button" aria-haspopup="dialog"><span class="settings-copy"><strong>Строк зберігання</strong></span><span><span id="trash-days">7 днів</span> <span aria-hidden="true">›</span></span></button>
+      <div id="trash-list" class="trash-list"></div>
+      <div id="trash-empty" class="trash-empty"><h3>Кошик порожній</h3><p>Тут з’являться видалені завдання та проєкти.</p></div>
+    </div>
+    <div id="trash-detail" class="trash-detail" hidden>
+      <div class="trash-detail-copy">
+        <h3 id="trash-detail-title" tabindex="-1"></h3>
+        <p id="trash-detail-summary"></p>
+        <p id="trash-detail-deleted"></p>
+        <p id="trash-detail-expiration"></p>
+        <p id="trash-detail-description" class="trash-description" hidden></p>
+      </div>
+      <p id="trash-parent-help" hidden></p>
+      <button id="trash-parent" class="secondary-action" type="button" hidden>Відкрити видалений проєкт</button>
+      <button id="trash-restore" class="primary-action" type="button">Відновити</button>
+      <button id="trash-remove" class="secondary-action danger-action" type="button">Видалити назавжди</button>
+    </div>
+  </div>
+</section>
+<dialog id="trash-retention-dialog" class="clear-data-dialog" aria-labelledby="trash-retention-title">
+  <form id="trash-retention-form">
+    <h2 id="trash-retention-title">Строк зберігання</h2>
+    <div class="trash-retention-options">
+      <label class="settings-row">2 дні <input name="days" type="radio" value="2"></label>
+      <label class="settings-row">7 днів <input name="days" type="radio" value="7"></label>
+      <label class="settings-row">14 днів <input name="days" type="radio" value="14"></label>
+      <label class="settings-row">30 днів <input name="days" type="radio" value="30"></label>
+    </div>
+    <p>Зміна застосовується до всього кошика.</p>
+    <div class="clear-data-actions">
+      <button id="trash-retention-cancel" class="secondary-action" type="button">Скасувати</button>
+      <button class="primary-action" type="submit">Зберегти</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="trash-confirm" class="clear-data-dialog" aria-labelledby="trash-confirm-title" aria-describedby="trash-confirm-copy">
+  <form method="dialog">
+    <h2 id="trash-confirm-title"></h2>
+    <p id="trash-confirm-copy"></p>
+    <div class="clear-data-actions">
+      <button class="secondary-action" value="cancel" autofocus>Скасувати</button>
+      <button id="trash-confirm-yes" class="primary-action danger-action" value="yes">Видалити назавжди</button>
+    </div>
+  </form>
+</dialog>
+
 <section id="completed-tasks-screen" class="completed-tasks-screen" aria-labelledby="completed-tasks-title" hidden>
   <div class="completed-tasks-panel">
     <header class="settings-header"><button id="completed-tasks-close" class="settings-close" type="button" aria-label="Повернутися до налаштувань"><span aria-hidden="true"></span></button><h2 id="completed-tasks-title">Завершені завдання</h2></header>

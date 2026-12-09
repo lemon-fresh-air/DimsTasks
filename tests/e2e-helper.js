@@ -4,7 +4,7 @@ const { chromium } = require("playwright");
 
 const chrome = "C:/Program Files/Google/Chrome/Application/chrome.exe";
 
-async function openTestApp({ executablePath = chrome } = {}) {
+async function openTestApp({ executablePath = chrome, initScript } = {}) {
   const browser = await chromium.launch({ executablePath, headless: true, args: ["--no-proxy-server"] });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await context.addInitScript(() => {
@@ -13,6 +13,7 @@ async function openTestApp({ executablePath = chrome } = {}) {
     serviceWorker.register = () => Promise.resolve({ update: () => Promise.resolve() });
     Object.defineProperty(navigator, "serviceWorker", { value: serviceWorker });
   });
+  if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
   const errors = [];
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
