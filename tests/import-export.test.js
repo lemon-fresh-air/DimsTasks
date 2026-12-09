@@ -475,7 +475,7 @@ test("backup 31 round-trips valid project list sections and safely reads older p
   context.appDb.exportAll = async () => current;
   t.after(() => { delete context.appDb.exportAll; });
   const payload = JSON.parse(await (await prepareBackup()).blob.text());
-  assert.equal(payload.formatVersion, 32);
+  assert.equal(payload.formatVersion, 33);
   assert.equal(payload.data.projects[0].defaultListSectionId, "prep");
   const imported = await parseBackup(file(payload));
   assert.equal(imported.projects[0].defaultListSectionId, "prep");
@@ -543,4 +543,27 @@ test("list archive defaults and reordering keep each group independent", () => {
   assert.deepEqual(Array.from(activeOrder.filter(list => !isListArchived(list)), list => list.id), ["legacy", "active"]);
   assert.deepEqual(Array.from(activeOrder.filter(isListArchived)), Array.from(archiveOrder.filter(isListArchived)));
   assert.equal(reorderLists(activeOrder, new Set(["first"]), "active"), activeOrder);
+});
+
+test("backup preserves task and project favorites and defaults legacy records to false", async t => {
+  const current = completeBackupFields(structuredClone(data));
+  current.tasks[0].isFavorite = true;
+  current.projects.push(vm.runInContext('createProject({ title: "Подорож", isFavorite: true })', context));
+  context.appDb.exportAll = async () => current;
+  t.after(() => { delete context.appDb.exportAll; });
+  const payload = JSON.parse(await (await prepareBackup()).blob.text());
+  const restored = await parseBackup(file(payload));
+  assert.equal(restored.tasks[0].isFavorite, true);
+  assert.equal(restored.projects[0].isFavorite, true);
+
+  const legacy = structuredClone(payload);
+  legacy.formatVersion = 32;
+  delete legacy.data.tasks[0].isFavorite;
+  delete legacy.data.projects[0].isFavorite;
+  const older = await parseBackup(file(legacy));
+  assert.equal(older.tasks[0].isFavorite, false);
+  assert.equal(older.projects[0].isFavorite, false);
+
+  payload.data.tasks[0].isFavorite = "true";
+  await assert.rejects(parseBackup(file(payload)), /Некоректна позначка улюбленого/);
 });

@@ -391,6 +391,7 @@ upcomingMore.addEventListener("click", () => {
   closeUpcomingListDropdown();
   const menu = document.querySelector("#upcoming-selection");
   if (!menu.hidden) { closeUpcomingMenu(); return; }
+  syncFavoriteAction("selected-upcoming", favoriteSelection("tasks", selectedTaskIds));
   openPositionedMenu(menu, upcomingMore);
   upcomingMore.setAttribute("aria-expanded", "true");
   focusMenuItem(menu);

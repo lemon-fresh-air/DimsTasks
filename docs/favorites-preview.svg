@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="848" height="600" viewBox="0 0 848 600" font-family="Segoe UI, sans-serif" fill="#202838">
+<defs>
+  <rect id="panel" width="390" height="260" rx="18" fill="white" stroke="#d6dce5"/>
+  <path id="star" d="m12 2 3 6.3 7 .9-5.1 4.9 1.2 7-6.1-3.3-6.1 3.3 1.2-7L2 9.2l7-.9z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  <path id="back" d="m9 3-6 6 6 6" fill="none" stroke="#202838" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g id="search" fill="none" stroke="#202838" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5"/></g>
+</defs>
+<rect width="848" height="600" fill="#edf1f6"/>
+<g transform="translate(24 24)">
+  <use href="#panel"/>
+  <path d="M0 58h390" stroke="#e2e7ef"/>
+  <use href="#back" x="18" y="20"/>
+  <text x="48" y="36" font-size="19" font-weight="600">Головне меню</text>
+  <use href="#search" x="311" y="20"/>
+  <rect x="338" y="8" width="44" height="42" rx="10" fill="#f2f5fb"/>
+  <use href="#star" x="348" y="17" fill="none"/>
+  <text x="20" y="94" font-size="16">Нові</text>
+  <text x="20" y="139" font-size="16">Сьогодні</text>
+  <text x="20" y="184" font-size="16">Завтра</text>
+</g>
+<g transform="translate(434 24)">
+  <use href="#panel"/>
+  <path d="M0 58h390" stroke="#e2e7ef"/>
+  <use href="#back" x="18" y="20"/>
+  <text x="48" y="36" font-size="19" font-weight="600">Улюблене</text>
+  <text x="18" y="88" font-size="13" font-weight="600" fill="#576478">Завдання</text>
+  <rect x="16" y="99" width="358" height="53" rx="9" fill="#f2f5fb"/>
+  <text x="29" y="123" font-size="16">Замовити квитки</text>
+  <text x="29" y="141" font-size="12" fill="#576478">Особисте</text>
+  <text x="351" y="130" font-size="19">›</text>
+  <text x="18" y="184" font-size="13" font-weight="600" fill="#576478">Проєкти</text>
+  <rect x="16" y="194" width="358" height="46" rx="9" fill="#f2f5fb"/>
+  <text x="29" y="222" font-size="16">Поїздка до Львова</text>
+  <text x="351" y="222" font-size="19">›</text>
+</g>
+<g transform="translate(24 310)">
+  <use href="#panel"/>
+  <path d="M0 58h390" stroke="#e2e7ef"/>
+  <use href="#back" x="18" y="20"/>
+  <text x="48" y="35" font-size="15">Особисте</text>
+  <use href="#star" x="302" y="17" color="#875507" fill="#ffcb64"/>
+  <text x="349" y="36" font-size="24">⋯</text>
+  <text x="18" y="95" font-size="20" font-weight="600">Замовити квитки</text>
+  <text x="18" y="126" font-size="15" fill="#576478">Додати опис</text>
+  <rect x="79" y="143" width="295" height="98" rx="10" fill="white" stroke="#d6dce5"/>
+  <use href="#star" x="92" y="155" fill="none"/>
+  <text x="124" y="174" font-size="15">Прибрати з улюбленого</text>
+  <path d="M91 193h271" stroke="#e2e7ef"/>
+  <text x="124" y="221" font-size="15">Додати до «Сьогодні»</text>
+</g>
+<g transform="translate(434 310)">
+  <use href="#panel"/>
+  <path d="M0 70h390" stroke="#e2e7ef"/>
+  <use href="#back" x="18" y="26"/>
+  <text x="48" y="33" font-size="18" font-weight="600">Поїздка до Львова</text>
+  <text x="48" y="54" font-size="13" fill="#576478">2 завдання</text>
+  <use href="#star" x="266" y="23" color="#875507" fill="#ffcb64"/>
+  <text x="309" y="42" font-size="19">◉</text>
+  <text x="350" y="44" font-size="23">⚙</text>
+  <text x="18" y="106" font-size="14" font-weight="600">Звичайні кроки</text>
+  <g fill="#f2f5fb"><rect x="16" y="119" width="358" height="46" rx="9"/><rect x="16" y="175" width="358" height="46" rx="9"/></g>
+  <g stroke="#576478" fill="none"><circle cx="35" cy="142" r="8"/><circle cx="35" cy="198" r="8"/></g>
+  <text x="54" y="148" font-size="15">Замовити квитки</text>
+  <text x="54" y="204" font-size="15">Забронювати житло</text>
+</g>
+</svg>

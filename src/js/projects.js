@@ -230,7 +230,10 @@ function renderOverviewProjectSections(active) {
 }
 
 function setOverviewSelectionMenu(open) {
-  if (open) openPositionedMenu(overviewSelectionMenu, overviewSelectionMore);
+  if (open) {
+    syncFavoriteAction("selected-project", favoriteSelection("projects", selectedProjectIds));
+    openPositionedMenu(overviewSelectionMenu, overviewSelectionMore);
+  }
   else overviewSelectionMenu.hidden = true;
   overviewSelectionMore.setAttribute("aria-expanded", String(open));
 }
@@ -561,6 +564,7 @@ function renderOpenProject() {
     projectEls.tasksExpand.setAttribute("aria-label", "Згорнути завдання");
   }
   if (completedSteps.some(task => selectedHere.has(task.id))) projectEls.steps.classList.add("is-completed-expanded");
+  syncFavoriteToggle("project", project);
   projectEls.heading.textContent = project.title;
   if (document.activeElement !== projectEls.title) projectEls.title.value = project.title;
   if (document.activeElement !== projectEls.description) projectEls.description.value = project.description || "";
@@ -1103,6 +1107,7 @@ async function closeProject({ animated = false } = {}) {
 }
 
 async function saveProjectFields({ closeAfter = false } = {}) {
+  await favoriteWrite;
   const diagnosticOp = diagnostics.start("project.edit");
   const project = projects.find(item => item.id === activeProjectId);
   if (!project) return;
@@ -1996,6 +2001,7 @@ projectEls.selectionMoreTrigger.addEventListener("click", () => {
   const open = projectEls.selectionMoreMenu.hidden;
   projectEls.addToExisting.disabled = !projects.some(project => project.status === "active" && project.id !== activeProjectId);
   if (!open) { closeProjectSelectionMore(); return; }
+  syncFavoriteAction("selected-step", favoriteSelection("tasks", selectedTaskIds));
   openPositionedMenu(projectEls.selectionMoreMenu, projectEls.selectionMoreTrigger);
   projectEls.selectionMoreTrigger.setAttribute("aria-expanded", "true");
   focusMenuItem(projectEls.selectionMoreMenu);

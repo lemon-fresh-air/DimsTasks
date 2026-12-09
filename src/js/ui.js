@@ -1309,7 +1309,9 @@ function syncTaskActionsMenu() {
   const merge = document.querySelector("#task-merge-checklist");
   merge.hidden = !els.editor.dataset.taskId || !/^\s*[-*+] \[[ xX]\](?: |$)/m.test(els.description.value || "");
   syncTaskDescriptionActions();
-  els.taskActionsTrigger.hidden = [els.taskAddToday, els.taskAttachProject, els.taskConvertProject, els.taskDetachProject, els.taskDelete, merge,
+  const favoriteTask = tasks.find(task => task.id === els.editor.dataset.taskId);
+  syncFavoriteToggle("task", favoriteTask);
+  els.taskActionsTrigger.hidden = [els.taskAddToday, els.taskAttachProject, els.taskConvertProject, els.taskDetachProject, els.taskDelete, merge, document.querySelector("#task-favorite-action"),
     ...taskDescriptionCopyActions].every(button => button.hidden);
 }
 

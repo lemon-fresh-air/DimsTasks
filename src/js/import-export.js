@@ -1,6 +1,6 @@
 const BACKUP_FORMAT = "local-first-pwa-backup";
 const APP_ID = "dims-tasks";
-const BACKUP_FORMAT_VERSION = 32;
+const BACKUP_FORMAT_VERSION = 33;
 const LIST_ARCHIVE_BACKUP_VERSION = 32;
 const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 
@@ -86,6 +86,9 @@ function validateBackupData(data, { strict = true } = {}) {
       if (ids.has(record.id)) throw new Error(`Повторний id у «${name}»: ${record.id}`);
       ids.add(record.id);
       if (!strict) continue;
+      if ((name === "tasks" || name === "projects") && record.isFavorite !== undefined && typeof record.isFavorite !== "boolean") {
+        throw new Error("Некоректна позначка улюбленого");
+      }
       if (!validIso(record.createdAt) || !validIso(record.updatedAt) || !Number.isSafeInteger(record.entityVersion) || record.entityVersion < 1 || name !== "settings" && (!record.customFields || typeof record.customFields !== "object" || Array.isArray(record.customFields))) throw new Error(`Некоректні спільні поля в «${name}»: ${record.id}`);
       if (name === "lists" && (typeof record.title !== "string" || typeof record.description !== "string" || !["inbox", "regular"].includes(record.kind) || !validPosition(record.position))) throw new Error(`Некоректний список: ${record.id}`);
       if (name === "sections" && (typeof record.listId !== "string" || typeof record.title !== "string" || typeof record.description !== "string" || !validPosition(record.position) || record.collapsed !== undefined && typeof record.collapsed !== "boolean")) throw new Error(`Некоректна секція: ${record.id}`);
@@ -221,6 +224,10 @@ async function readBackup(file) {
     data = { ...data, lists: data.lists.map(list => ({ ...list, isListArchived: false })) };
   }
   if (version < 26) data = normalizeOlderBackup(data);
+  data = { ...data,
+    tasks: data.tasks.map(task => ({ ...task, isFavorite: task.isFavorite === true })),
+    projects: data.projects.map(project => ({ ...project, isFavorite: project.isFavorite === true }))
+  };
   data = normalizeBackupTodayLayout(normalizeBackupProjectListSections(data));
   validateBackupData(data);
   const fileNumber = backupNumberFromFileName(file.name);
