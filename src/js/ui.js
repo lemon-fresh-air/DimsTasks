@@ -831,6 +831,17 @@ function syncListPickerViewport(picker) {
   picker.style.setProperty("--list-picker-viewport-bottom", `${bottom}px`);
 }
 
+const moveDestinationPickerSelector = "#selected-list-options, #project-list-options, #upcoming-list-options, #global-search-destination";
+
+document.addEventListener("mousedown", event => {
+  const picker = event.target.closest(moveDestinationPickerSelector);
+  const button = event.target.closest("button[data-list-id], .move-section-header button:first-child");
+  if (event.button === 0 && button && picker?.contains(button) &&
+      picker.contains(document.activeElement) && document.activeElement.matches("input")) {
+    event.preventDefault();
+  }
+});
+
 function showMoveSectionOptions(container, listId, close) {
   const available = listSections(listId);
   if (!available.length) return false;
@@ -840,6 +851,7 @@ function showMoveSectionOptions(container, listId, close) {
   const previousRole = container.getAttribute("role");
   const previousLabel = container.getAttribute("aria-label");
   const previousScroll = picker.scrollTop;
+  const previousSearch = picker.querySelector("input[type='search'], .list-dropdown-search");
   const trigger = container.querySelector(`[data-list-id="${CSS.escape(listId)}"]`);
   const heading = document.createElement("strong");
   heading.textContent = displayListTitle(lists.find(list => list.id === listId));
@@ -865,7 +877,27 @@ function showMoveSectionOptions(container, listId, close) {
     option.firstElementChild.remove();
   }
   root.classList.add("move-section-root");
-  rows.append(...options);
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "list-dropdown-search";
+  search.placeholder = "Пошук секції";
+  search.setAttribute("aria-label", search.placeholder);
+  search.autocomplete = "off";
+  const empty = document.createElement("span");
+  empty.className = "list-dropdown-empty";
+  empty.textContent = "Секцій не знайдено";
+  empty.setAttribute("role", "status");
+  empty.hidden = true;
+  rows.append(...options, empty);
+  search.addEventListener("input", () => {
+    const query = search.value.trim().toLocaleLowerCase("uk-UA");
+    for (const option of options) {
+      option.hidden = !option.textContent.toLocaleLowerCase("uk-UA").includes(query);
+      option.classList.remove("list-dropdown-keyboard-active");
+    }
+    empty.hidden = options.some(option => !option.hidden);
+    rows.scrollTop = 0;
+  });
 
   back.addEventListener("click", () => {
     picker.classList.remove("move-section-picker");
@@ -874,17 +906,17 @@ function showMoveSectionOptions(container, listId, close) {
     if (previousLabel) container.setAttribute("aria-label", previousLabel);
     else container.removeAttribute("aria-label");
     picker.scrollTop = previousScroll;
-    trigger?.focus({ preventScroll: true });
+    (previousSearch || trigger)?.focus({ preventScroll: true });
   });
   dismiss.addEventListener("click", close);
 
   container.setAttribute("role", "group");
   container.setAttribute("aria-label", heading.textContent);
-  container.replaceChildren(header, rows, root);
+  container.replaceChildren(header, search, rows, root);
   syncListPickerViewport(picker);
   picker.classList.add("move-section-picker");
   picker.scrollTop = 0;
-  back.focus({ preventScroll: true });
+  search.focus({ preventScroll: true });
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
     picker.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }],
       { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" });
@@ -1072,6 +1104,26 @@ function renderTaskCardDetails(row, task, taskLists, taskProjects, { contextList
 
 function selectedTasksForToday(records, selectedIds) {
   return records.filter(task => selectedIds.has(task.id) && task.status === "active" && !isTaskCompleted(task));
+}
+
+function createCollapseAllButton(container) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "collapse-all";
+  button.hidden = true;
+  button.setAttribute("aria-controls", container.id);
+  button.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="collapse-in" d="m7 5 5 5 5-5M7 19l5-5 5 5"/><path class="collapse-out" d="m7 10 5-5 5 5m-10 4 5 5 5-5"/></svg>';
+  container.before(button);
+  return button;
+}
+
+function syncCollapseAllButton(button, items, noun, selecting) {
+  const expanded = items.some(item => !item.collapsed);
+  const label = `${expanded ? "Згорнути" : "Розгорнути"} всі ${noun}`;
+  button.hidden = !items.length || selecting;
+  button.setAttribute("aria-expanded", String(expanded));
+  button.setAttribute("aria-label", label);
+  button.title = label;
 }
 
 function renderSelectedTodayAction(button, records, selectedIds) {

@@ -86,7 +86,19 @@ function normalizeDraftTimeInputs() {
   renderTimeDial();
 }
 
+function syncTimeDialogViewport() {
+  if (els.timeDialogBackdrop.hidden) return;
+  const viewport = window.visualViewport;
+  els.timeDialogBackdrop.style.setProperty("--time-viewport-top", `${viewport?.offsetTop ?? 0}px`);
+  els.timeDialogBackdrop.style.setProperty("--time-viewport-height", `${viewport?.height ?? window.innerHeight}px`);
+}
+
+window.visualViewport?.addEventListener("resize", syncTimeDialogViewport);
+window.visualViewport?.addEventListener("scroll", syncTimeDialogViewport);
+window.addEventListener("resize", syncTimeDialogViewport);
+
 function openTimeDialog() {
+  if (!els.timeDialogBackdrop.hidden) return;
   const now = new Date();
   const roundedMinutes = Math.ceil(now.getMinutes() / 5) * 5;
   const [hour, minute] = pendingTimeValue ? pendingTimeValue.split(":").map(Number) : [(now.getHours() + (roundedMinutes === 60 ? 1 : 0)) % 24, roundedMinutes % 60];
@@ -97,10 +109,10 @@ function openTimeDialog() {
   renderTimeDial();
   els.timeDialogBackdrop.hidden = false;
   document.body.classList.add("time-dialog-open");
-  requestAnimationFrame(() => {
-    els.timeDisplayHour.focus({ preventScroll: true });
-    els.timeDisplayHour.select();
-  });
+  syncTimeDialogViewport();
+  els.timeDialog.scrollTop = 0;
+  els.timeDisplayHour.focus({ preventScroll: true });
+  els.timeDisplayHour.select();
 }
 
 async function closeTimeDialog({ restoreFocus = true, animate = false } = {}) {

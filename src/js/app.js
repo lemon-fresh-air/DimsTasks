@@ -829,6 +829,42 @@ function orderedListSections(listId = activeListId) {
   return listSectionOrder(sections, listId);
 }
 
+const listCollapseAll = createCollapseAllButton(els.list);
+
+function syncListCollapseAll() {
+  const day = isDayList();
+  const items = day
+    ? (todayLayout?.date === activePlanDate() ? todayLayout.groups : [])
+    : (activeList()?.kind === "regular" ? orderedListSections() : []);
+  syncCollapseAllButton(listCollapseAll, items, day ? "групи" : "секції",
+    selectedTaskIds.size > 0 || selectedTodayGroupIds.size > 0 || selectedListSectionIds.size > 0);
+}
+
+listCollapseAll.addEventListener("click", async () => {
+  listCollapseAll.disabled = true;
+  try {
+    if (isDayList()) {
+      await changeTodayLayout(layout => {
+        if (!layout) return layout;
+        const collapsed = layout.groups.some(group => !group.collapsed);
+        return { ...layout, groups: layout.groups.map(group => ({ ...group, collapsed })) };
+      });
+    } else {
+      const listSections = orderedListSections();
+      const collapsed = listSections.some(section => !section.collapsed);
+      const updatedAt = new Date().toISOString();
+      const updates = new Map(listSections.map(section => [section.id, { ...section, collapsed, updatedAt }]));
+      await sectionDb.putMany([...updates.values()]);
+      sections = sections.map(section => updates.get(section.id) || section);
+    }
+    renderCurrentTasks();
+  } catch (_error) {
+    toast("Не вдалося змінити стан секцій або груп");
+  } finally {
+    listCollapseAll.disabled = false;
+  }
+});
+
 function syncListSectionSelection() {
   const regular = activeList()?.kind === "regular" && projectEls.screen.hidden;
   const valid = new Set(regular ? orderedListSections().map(section => section.id) : []);
@@ -839,6 +875,7 @@ function syncListSectionSelection() {
   document.querySelector("#list-section-rename").disabled = selectedListSectionIds.size !== 1 || projectSectionBusy;
   for (const id of ["list-section-dissolve", "list-section-delete"]) document.getElementById(id).disabled = projectSectionBusy;
   document.querySelector("#list-assign-section").hidden = !regular || !selectedTaskIds.size;
+  syncListCollapseAll();
   if (regular) {
     els.normalHeader.hidden = selected || selectedTaskIds.size > 0;
     els.selectionToolbar.hidden = selected || !selectedTaskIds.size;
@@ -3567,10 +3604,10 @@ async function savePendingDateSelection() {
   return true;
 }
 els.datePickerSave.addEventListener("click", savePendingDateSelection);
-enableDatePickerLongPress(els.timePickerOpen, "#time-picker-open", openTimeDialog);
-els.timePickerOpen.addEventListener("click", event => {
-  if (pendingTimeValue && event.pointerType === "touch") return;
-  openTimeDialog();
+els.timePickerOpen.addEventListener("click", openTimeDialog);
+els.timePickerOpen.addEventListener("contextmenu", event => event.preventDefault());
+els.timeDialog.addEventListener("contextmenu", event => {
+  if (!event.target.closest("input")) event.preventDefault();
 });
 els.timePickerClear.addEventListener("click", () => {
   pendingTimeValue = "";
@@ -3894,6 +3931,7 @@ els.list.addEventListener("click", async event => {
       const collapsed = !group.collapsed;
       await changeTodayLayout((layout, visible, date) =>
         setTodayGroupCollapsed(layout, visible, date, groupId, collapsed));
+       syncListCollapseAll();
        const members = wrapper.querySelector(".today-group-tasks");
        if (!matchMedia("(prefers-reduced-motion: reduce)").matches && members?.animate) {
          if (!collapsed) members.hidden = false;

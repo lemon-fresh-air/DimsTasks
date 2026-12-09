@@ -57,7 +57,17 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(await listMenu.locator(".move-section-header strong").textContent(), "Новий список");
     assert.deepEqual(await listMenu.locator(".move-section-rows button").allTextContents(),
       ["Підготовка", "Пізніше"]);
+    const sectionSearch = listMenu.getByRole("searchbox", { name: "Пошук секції" });
+    assert.equal(await sectionSearch.evaluate(input => input === document.activeElement), true);
+    await sectionSearch.fill("ПІЗН");
+    await sectionOption(listMenu, ids.section).waitFor({ state: "hidden" });
+    await sectionOption(listMenu, ids.otherSection).waitFor({ state: "visible" });
+    await sectionSearch.fill("немає збігів");
+    await listMenu.getByText("Секцій не знайдено").waitFor();
+    await listMenu.getByRole("button", { name: "Без секції" }).waitFor();
     await listMenu.getByRole("button", { name: "Назад до списків" }).click();
+    assert.equal(await listMenu.getByRole("searchbox", { name: "Пошук списку" })
+      .evaluate(input => input === document.activeElement), true);
     await listOption(listMenu, ids.target).click();
     await listMenu.getByRole("button", { name: "Закрити переміщення" }).click();
     await listMenu.waitFor({ state: "hidden" });
@@ -79,6 +89,8 @@ const { openTestApp } = require("./e2e-helper");
     await page.click("#project-list-selected");
     const projectMenu = page.locator("#project-list-options");
     await listOption(projectMenu, ids.target).click();
+    await projectMenu.getByRole("searchbox", { name: "Пошук секції" }).fill("підгот");
+    await sectionOption(projectMenu, ids.otherSection).waitFor({ state: "hidden" });
     await sectionOption(projectMenu, ids.section).click();
     await waitForMove(ids.second, ids.target, ids.section);
     const grouped = await read();

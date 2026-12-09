@@ -178,6 +178,8 @@ function renderProjectCard(project, container) {
   container.append(card);
 }
 
+const overviewCollapseAll = createCollapseAllButton(projectEls.activeList);
+const projectCollapseAll = createCollapseAllButton(projectEls.taskList);
 let projectOverviewSections = [];
 let projectOverviewSectionsBusy = false;
 let draggedOverviewSectionId = null;
@@ -395,6 +397,7 @@ function renderProjects() {
   completed.forEach(project => renderProjectCard(project, projectEls.completedList));
   selectedProjectIds = new Set([...projectEls.activeList.querySelectorAll(".project-card.selected")].map(card => card.dataset.projectId));
   const selectionMode = selectedProjectIds.size > 0;
+  syncCollapseAllButton(overviewCollapseAll, projectOverviewSections, "секції", selectionMode);
   if (!selectionMode) setOverviewSelectionMenu(false);
   projectEls.overview.classList.toggle("selection-mode", selectionMode);
   projectEls.overviewSelectionToolbar.hidden = !selectionMode;
@@ -818,6 +821,7 @@ function syncProjectSectionSelection() {
   const valid = new Set([...sections.map(section => section.id), PROJECT_ROOT_SECTION_ID]);
   for (const id of selectedProjectSectionIds) if (!valid.has(id)) selectedProjectSectionIds.delete(id);
   const active = selectedProjectSectionIds.size > 0 && !projectEls.screen.hidden;
+  syncCollapseAllButton(projectCollapseAll, sections, "секції", active || selectedTaskIds.size > 0);
   document.querySelector("#project-section-selection-toolbar").hidden = !active;
   document.querySelector("#project-section-selection-count").textContent = `Секцій: ${selectedProjectSectionIds.size}`;
   document.querySelector("#project-section-rename").disabled = selectedProjectSectionIds.size !== 1 || selectedProjectSectionIds.has(PROJECT_ROOT_SECTION_ID) || projectSectionBusy;
@@ -1641,6 +1645,11 @@ overviewSectionForm.addEventListener("submit", async event => {
   renderOverviewSectionDialog();
   overviewSectionClose.focus();
 });
+overviewCollapseAll.addEventListener("click", () => changeOverviewSections(sections => {
+  const collapsed = sections.some(section => !section.collapsed);
+  return sections.map(section => ({ ...section, collapsed }));
+}));
+
 projectEls.activeList.addEventListener("click", async event => {
   const header = event.target.closest(".projects-section-heading");
   if (!header) return;
@@ -1716,6 +1725,27 @@ document.querySelector("#project-section-options").addEventListener("click", eve
   const button = event.target.closest("[data-assign-project-section]");
   if (button) assignSelectedProjectTasks(button.dataset.assignProjectSection);
 });
+projectCollapseAll.addEventListener("click", async () => {
+  const project = projects.find(item => item.id === activeProjectId);
+  if (!project?.projectSections?.length) return;
+  const collapsed = project.projectSections.some(section => !section.collapsed);
+  const updated = {
+    ...project,
+    projectSections: project.projectSections.map(section => ({ ...section, collapsed })),
+    updatedAt: new Date().toISOString()
+  };
+  projectCollapseAll.disabled = true;
+  try {
+    await projectDb.put(updated);
+    projects = projects.map(item => item.id === updated.id ? updated : item);
+    if (activeProjectId === updated.id) renderOpenProject();
+  } catch (_error) {
+    toast("Не вдалося змінити стан секцій");
+  } finally {
+    projectCollapseAll.disabled = false;
+  }
+});
+
 projectEls.taskList.addEventListener("click", async event => {
   const add = event.target.closest(".list-section-add");
   if (add) {

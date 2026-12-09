@@ -49,11 +49,11 @@ const { openTestApp } = require("./e2e-helper");
     const session = await page.context().newCDPSession(page);
     await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
     await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    assert.equal(await page.locator("#time-dialog-backdrop").isHidden(), true);
-
-    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
     await page.locator("#time-dialog-backdrop").waitFor();
-    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    assert.deepEqual(await page.locator("#time-display-hour").evaluate(input => ({
+      focused: document.activeElement === input, start: input.selectionStart, end: input.selectionEnd
+    })), { focused: true, start: 0, end: 2 });
+    assert.equal(await page.locator("#time-dialog-cancel").evaluate(button => getComputedStyle(button).userSelect), "none");
     await page.fill("#time-display-hour", "09");
     await page.fill("#time-display-minute", "15");
     await page.click("#time-dialog-save");
