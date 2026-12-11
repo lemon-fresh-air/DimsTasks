@@ -383,6 +383,11 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .menu-placeholder-icon { width:20px; height:20px; justify-self:center; border:2px solid currentColor; border-radius:5px; }
 .list-color-dot { width:var(--marker-dot-size); height:var(--marker-dot-size); flex:0 0 auto; justify-self:center; border-radius:50%; background:var(--muted); }
 .interface-accent-swatch, #list-color-options .list-color-dot { width:22px; height:22px; border-radius:50%; }
+#list-color-options input[value=""] + .list-color-dot {
+  box-sizing:border-box;
+  border:2px solid currentColor;
+  background:linear-gradient(135deg, transparent calc(50% - 1px), currentColor calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
+}
 .settings-accent-field { margin:0; padding:10px 14px; min-inline-size:0; border:0; }
 .settings-accent-field legend { padding:0; margin:0 14px; font-weight:650; }
 .settings-accent-field .color-options, #list-color-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(36px,1fr)); }

@@ -576,13 +576,19 @@ function renderListColorOptions(list) {
   const palette = document.documentElement.dataset.groupPalette;
   const selected = resolveAccentColorId(list.customFields?.accentColor, palette) || "";
   const tailwind = palette === "tailwind";
-  const options = [{ id: "", label: "Без кольору" }, ...activeAccentColors()];
+  const hueOrder = [
+    "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
+    "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
+    "slate", "stone", "taupe"
+  ];
+  const colors = activeAccentColors().sort((a, b) => hueOrder.indexOf(a.tailwind) - hueOrder.indexOf(b.tailwind));
+  const options = [{ id: "", label: "Без кольору" }, ...colors];
   const picker = document.querySelector("#list-color-options");
   delete picker.dataset.pickedColor;
   picker.replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
     const dot = document.createElement("span");
     dot.className = "list-color-dot";
-    dot.style.backgroundColor = accentColor(id);
+    if (id) dot.style.backgroundColor = accentColor(id);
     const option = createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
     const input = option.querySelector("input");
     const rememberChoice = () => { picker.dataset.pickedColor = id; };
