@@ -193,3 +193,15 @@ test("stored shape rejects duplicate colors, members, outer references, and malf
   assert.equal(m.isValidTodayLayoutShape({ ...good, groups: [{ ...good.groups[0], taskIds: ["b", "b"] }] }), false);
   assert.equal(m.isValidTodayLayoutShape({ ...good, groups: [{ ...good.groups[0], collapsed: "yes" }] }), false);
 });
+
+test("Tailwind-only colors survive day-plan validation and normalization alongside legacy ids", () => {
+  const tasks = [{ id: "red-task" }, { id: "lime-task" }, { id: "green-task" }];
+  const date = "2026-12-12";
+  let layout = null;
+  for (const [index, color] of ["red", "lime", "#2D9E6B"].entries()) {
+    layout = m.createTodayGroup(layout, tasks, date, color, [tasks[index].id], color);
+  }
+  assert.equal(m.isValidTodayLayoutShape(layout), true);
+  assert.deepEqual(plain(m.normalizeTodayGroups(layout, tasks, date).groups.map(group => group.color)),
+    ["red", "lime", "#2D9E6B"]);
+});

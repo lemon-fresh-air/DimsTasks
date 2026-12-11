@@ -136,6 +136,8 @@ async function loadAppearanceSettings() {
   const appearance = await settingsDb.appearance();
   manualTheme = appearance.theme;
   useSystemTheme = appearance.useSystemTheme;
+  renderAccentPalette(appearance.accentPalette);
+  renderInterfaceAccent(appearance.interfaceAccent);
   renderAppearanceSettings();
 }
 function clearPreparedBackupDownload() {
@@ -247,7 +249,7 @@ function renderListMenu() {
     icon.className = "nav-icon-field";
     icon.setAttribute("aria-hidden", "true");
     const glyph = document.createElement("span");
-    glyph.className = "list-menu-icon";
+    setListGlyph(glyph, list);
     icon.append(glyph);
     const label = document.createElement("span");
     label.className = "desktop-list-label";
@@ -978,6 +980,7 @@ function openListEditor() {
   cancelAnimationFrame(listEditorOpenFrame);
   els.listEditorName.value = displayListTitle(list);
   els.listEditorArchived.checked = isListArchived(list);
+  renderListColorOptions(list);
   els.listDeleteOpen.hidden = false;
   els.listDeleteConfirm.hidden = true;
   showListEditorError();
@@ -1025,14 +1028,18 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
     return;
   }
   const isArchived = els.listEditorArchived.checked;
-  const updated = { ...list, title, isListArchived: isArchived, updatedAt: new Date().toISOString() };
+  const color = new FormData(els.listEditorForm).get("accentColor");
+  const customFields = { ...list.customFields };
+  if (TODAY_GROUP_COLORS.includes(color)) customFields.accentColor = color;
+  else if (color === "") delete customFields.accentColor;
+  const updated = { ...list, title, customFields, isListArchived: isArchived, updatedAt: new Date().toISOString() };
   try {
     await diagnostics.bind(diagnosticOp, listDb.put)(updated);
     lists = lists.map(item => item.id === updated.id ? updated : item).sort(compareLists);
     renderListNavigation();
     renderCurrentTasks();
     closeListEditor({ fromHistory });
-    toast(isArchived !== isListArchived(list) ? "Налаштування списку збережено" : "Назву списку змінено");
+    toast("Налаштування списку збережено");
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
     showListEditorError("Не вдалося зберегти список. Спробуйте ще раз.");
   }
@@ -1302,13 +1309,13 @@ function todayGroupColorOption(color, name) {
   button.dataset.color = color;
   const swatch = document.createElement("span");
   swatch.className = "today-group-swatch";
-  swatch.style.backgroundColor = color;
+  swatch.style.backgroundColor = accentColor(color);
   const existing = todayLayout?.groups.find(group => group.color === color);
   const label = document.createElement("span");
   label.textContent = existing?.title || name;
   if (existing) {
     label.className = "today-group-existing-name";
-    label.style.setProperty("--group-color", color);
+    label.style.setProperty("--group-color", accentColor(color, true));
   }
   button.append(swatch, label);
   return button;
@@ -1318,7 +1325,7 @@ function openTodayGroupRecolorDialog() {
   if (!isDayList() || selectedTodayGroupIds.size !== 1) return;
   const source = todayLayout?.groups.find(group => selectedTodayGroupIds.has(group.id));
   if (!source) return;
-  els.todayGroupRecolorOptions.replaceChildren(...[...TODAY_GROUP_NAMES].map(([color, name]) => {
+  els.todayGroupRecolorOptions.replaceChildren(...todayGroupPickerColors().map(([color, name]) => {
     const button = todayGroupColorOption(color, name);
     if (color === source.color) button.disabled = true;
     return button;
@@ -1340,7 +1347,7 @@ function chooseTodayGroupColor(color) {
     button.dataset.keepId = group.id;
     const swatch = document.createElement("span");
     swatch.className = "today-group-swatch today-group-merge-swatch";
-    swatch.style.backgroundColor = group.color;
+    swatch.style.backgroundColor = accentColor(group.color);
     button.append(swatch, group.title || TODAY_GROUP_NAMES.get(group.color));
     return button;
   }));
@@ -1429,7 +1436,7 @@ function closeTodayGroupDialog() {
 function openTodayGroupDialog() {
   if (!isDayList() || !selectedTaskIds.size) return;
   closeSelectedListDropdown();
-  els.todayGroupOptions.replaceChildren(...[...TODAY_GROUP_NAMES].map(([color, name]) => todayGroupColorOption(color, name)));
+  els.todayGroupOptions.replaceChildren(...todayGroupPickerColors().map(([color, name]) => todayGroupColorOption(color, name)));
   const clear = document.createElement("button");
   clear.type = "button";
   clear.dataset.color = "none";
@@ -2936,6 +2943,36 @@ enableListReordering({
   onSelectOnly: selectList,
   getSelectedIds: () => new Set(selectedListIds)
 });
+document.querySelector("#accent-palette-select").addEventListener("change", async event => {
+  const select = event.currentTarget;
+  select.disabled = true;
+  try {
+    await settingsDb.setAccentPalette(select.value);
+    renderAccentPalette(select.value);
+  } catch {
+    renderAccentPalette((await settingsDb.appearance()).accentPalette);
+    toast("Не вдалося зберегти палітру");
+  } finally {
+    select.disabled = false;
+  }
+});
+
+document.querySelector("#interface-accent-options").addEventListener("change", async event => {
+  const options = event.currentTarget;
+  const previous = document.documentElement.dataset.accent;
+  const selected = event.target.value;
+  options.disabled = true;
+  try {
+    await settingsDb.setInterfaceAccent(selected);
+    renderInterfaceAccent(selected);
+  } catch {
+    renderInterfaceAccent(previous);
+    toast("Не вдалося зберегти акцент");
+  } finally {
+    options.disabled = false;
+  }
+});
+
 els.themeToggle.addEventListener("change", async () => {
   const diagnosticOp = diagnostics.start("settings.theme_toggle");
   const previousTheme = manualTheme;
@@ -4776,7 +4813,9 @@ document.getElementById("trash-retention-form").addEventListener("submit", event
 initializeApp({ openStartScreen: true }).then(() => {
   initializeMobileNavigation();
   scheduleDateChangeCheck();
-}).catch(() => toast("Не вдалося відкрити локальне сховище"));
+}).catch(() => toast("Не вдалося відкрити локальне сховище")).finally(() => {
+  document.documentElement.dataset.appearanceReady = "";
+});
 
 const favoritesDialog = document.querySelector("#favorites");
 const favoritesResults = document.querySelector("#favorites-results");

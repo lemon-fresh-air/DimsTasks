@@ -427,7 +427,7 @@ function renderMainMenuLists(lists, activeListId, selectedIds = new Set(), tasks
     if (active) button.setAttribute("aria-current", "page");
     button.setAttribute("aria-selected", String(selected));
     const icon = document.createElement("span");
-    icon.className = list.kind === "inbox" ? "inbox-icon" : list.id === TOMORROW_LIST_ID ? "calendar-icon" : list.kind === "today" ? "sun-icon" : "list-menu-icon";
+    setListGlyph(icon, list, list.id === TOMORROW_LIST_ID ? "calendar-icon" : list.kind === "today" ? "sun-icon" : "inbox-icon");
     icon.setAttribute("aria-hidden", "true");
     const count = document.createElement("span");
     count.className = "main-menu-count";
@@ -467,7 +467,7 @@ function setActiveListUI(list) {
   const primaryNav = list.kind === "today" ? "today" : list.kind === "inbox" ? "inbox" : "overview";
   els.mainMenuOpen.dataset.currentPrimaryNav = primaryNav;
   if (els.mainMenu.hidden) setActivePrimaryNav(primaryNav);
-  els.editorListIcon.className = list.kind === "inbox" ? "inbox-icon" : list.kind === "today" ? "sun-icon" : "list-menu-icon";
+  setListGlyph(els.editorListIcon, list, list.kind === "today" ? "sun-icon" : "inbox-icon");
   els.editorListLabel.textContent = title;
   els.listEditorOpen.hidden = list.kind !== "regular";
 }
@@ -487,6 +487,99 @@ function setActivePrimaryNav(name) {
   }
 }
 
+const interfaceAccentLabels = new Map([
+  ["default", "За замовчуванням"], ["red", "Червоний"], ["orange", "Помаранчевий"],
+  ["amber", "Бурштиновий"], ["yellow", "Жовтий"], ["lime", "Лаймовий"],
+  ["green", "Зелений"], ["emerald", "Смарагдовий"], ["teal", "Бірюзовий"],
+  ["cyan", "Блакитний"], ["sky", "Небесний"], ["blue", "Синій"], ["indigo", "Індиго"],
+  ["violet", "Фіолетовий"], ["purple", "Пурпурний"], ["fuchsia", "Фуксія"],
+  ["pink", "Рожевий"], ["rose", "Трояндовий"], ["slate", "Сланцевий"],
+  ["stone", "Кам'яний"], ["taupe", "Коричнево-сірий"]
+]);
+
+function accentColor(id, ink = false) {
+  const color = ACCENT_COLORS.find(color => color.id === id);
+  if (!color) return "var(--muted)";
+  const suffix = ink ? "-ink" : "";
+  const fallback = color.openColor ? id : `var(--g-${color.tailwind}${suffix})`;
+  return `var(--accent-color-${id.replace("#", "")}${suffix}, ${fallback})`;
+}
+
+function renderAccentPalette(palette) {
+  document.querySelector("#accent-palette-select").value = palette;
+  document.documentElement.dataset.groupPalette = palette;
+  for (const { id, openColor, tailwind } of ACCENT_COLORS) {
+    const variable = `--accent-color-${id.replace("#", "")}`;
+    const tailwindColor = palette === "tailwind" || !openColor;
+    const fill = tailwindColor ? `var(--g-${tailwind})` : palette === "open-color" ? openColor : id;
+    document.documentElement.style.setProperty(variable, fill);
+    document.documentElement.style.setProperty(`${variable}-ink`, tailwindColor ? `var(--g-${tailwind}-ink)` : fill);
+  }
+}
+
+function activeAccentColors() {
+  if (document.documentElement.dataset.groupPalette !== "tailwind") {
+    return ACCENT_COLORS.filter(color => color.openColor);
+  }
+  return ["red", "orange", "yellow", "lime", "emerald", "blue", "violet", "pink", "slate"]
+    .map(id => ACCENT_COLORS.find(color => color.tailwind === id));
+}
+
+function todayGroupPickerColors() {
+  const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
+  return activeAccentColors().map(color => [
+    color.id, tailwind ? color.tailwindLabel || color.label : TODAY_GROUP_NAMES.get(color.id)
+  ]);
+}
+
+function createColorOption(name, id, label, selected, dot) {
+  const option = document.createElement("label");
+  option.title = label;
+  const input = document.createElement("input");
+  input.type = "radio";
+  input.name = name;
+  input.value = id;
+  input.checked = id === selected;
+  input.setAttribute("aria-label", label);
+  dot.setAttribute("aria-hidden", "true");
+  option.append(input, dot);
+  return option;
+}
+
+function renderInterfaceAccent(value) {
+  const selected = interfaceAccentLabels.has(value) ? value : "default";
+  document.documentElement.dataset.accent = selected;
+  const options = document.querySelector("#interface-accent-options .color-options");
+  if (options.childElementCount) {
+    for (const input of options.querySelectorAll("input")) input.checked = input.value === selected;
+    return;
+  }
+  options.replaceChildren(...Array.from(interfaceAccentLabels, ([id, label]) => {
+    const dot = document.createElement("span");
+    dot.className = "interface-accent-swatch";
+    dot.dataset.accent = id;
+    return createColorOption("interfaceAccent", id, label, selected, dot);
+  }));
+}
+
+function setListGlyph(icon, list, systemClass = "inbox-icon") {
+  icon.className = list?.kind === "regular" ? "list-color-dot" : systemClass;
+  icon.style.backgroundColor = list?.kind === "regular" ? accentColor(list.customFields?.accentColor) : "";
+}
+
+function renderListColorOptions(list) {
+  const saved = list.customFields?.accentColor;
+  const selected = TODAY_GROUP_COLORS.includes(saved) ? saved : "";
+  const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
+  const options = [{ id: "", label: "Без кольору" }, ...activeAccentColors()];
+  document.querySelector("#list-color-options").replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
+    const dot = document.createElement("span");
+    dot.className = "list-color-dot";
+    dot.style.backgroundColor = accentColor(id);
+    return createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
+  }));
+}
+
 function createListDropdownOption(list) {
     const option = document.createElement("button");
     option.type = "button";
@@ -495,7 +588,7 @@ function createListDropdownOption(list) {
     option.dataset.listArchived = String(isListArchived(list));
     option.setAttribute("role", "option");
     const icon = document.createElement("span");
-    icon.className = list.kind === "inbox" ? "inbox-icon" : "list-menu-icon";
+    setListGlyph(icon, list);
     icon.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.textContent = displayListTitle(list);
@@ -791,7 +884,7 @@ function setTaskEditorListUI(listId) {
   const title = option.querySelector("span:nth-child(2)").textContent;
   const list = lists.find(item => item.id === listId);
   els.taskListValue.textContent = title;
-  els.editorListIcon.className = list?.kind === "inbox" ? "inbox-icon" : list?.kind === "today" ? "sun-icon" : "list-menu-icon";
+  setListGlyph(els.editorListIcon, list, list?.kind === "today" ? "sun-icon" : "inbox-icon");
   els.editorListLabel.textContent = title;
   for (const item of els.taskListOptions.querySelectorAll("[data-list-id]")) {
     const selected = item.dataset.listId === listId;
@@ -1186,7 +1279,8 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
       wrapper.dataset.groupId = group.id;
       wrapper.classList.toggle("selected", selectedGroupIds.has(group.id));
       wrapper.setAttribute("aria-selected", String(selectedGroupIds.has(group.id)));
-      wrapper.style.setProperty("--group-color", group.color);
+      wrapper.style.setProperty("--group-color", accentColor(group.color));
+      wrapper.style.setProperty("--group-ink", accentColor(group.color, true));
       const heading = document.createElement("h2");
       heading.className = "today-group-heading";
       const toggle = document.createElement("button");

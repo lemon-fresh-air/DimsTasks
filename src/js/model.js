@@ -451,11 +451,22 @@ function reorderTodayTaskBlock(records, visible, selectedIds, beforeId) {
   ]));
   return records.map(task => replacements.get(task.id) || task);
 }
-const TODAY_GROUP_COLORS = ["#E05A3A", "#3A7BD5", "#2D9E6B", "#9B59B6", "#D4A017", "#E05E87", "#607D8B"];
+const ACCENT_COLORS = [
+  { id: "#E05A3A", tailwind: "orange", openColor: "#FD7E14", label: "Помаранчевий" },
+  { id: "#3A7BD5", tailwind: "blue", openColor: "#339AF0", label: "Синій" },
+  { id: "#2D9E6B", tailwind: "emerald", tailwindLabel: "Смарагдовий", openColor: "#40C057", label: "Зелений" },
+  { id: "#9B59B6", tailwind: "violet", openColor: "#845EF7", label: "Фіолетовий" },
+  { id: "#D4A017", tailwind: "yellow", openColor: "#FCC419", label: "Жовтий" },
+  { id: "#E05E87", tailwind: "pink", openColor: "#E64980", label: "Рожевий" },
+  { id: "#607D8B", tailwind: "slate", openColor: "#868E96", label: "Сірий" },
+  { id: "red", tailwind: "red", label: "Червоний" },
+  { id: "lime", tailwind: "lime", label: "Салатовий" }
+];
+const TODAY_GROUP_COLORS = ACCENT_COLORS.map(color => color.id);
 const TODAY_GROUP_NAMES = new Map([
   ["#E05A3A", "Помаранчева"], ["#3A7BD5", "Синя"], ["#2D9E6B", "Зелена"],
   ["#9B59B6", "Фіолетова"], ["#D4A017", "Жовта"], ["#E05E87", "Рожева"],
-  ["#607D8B", "Сланцева"]
+  ["#607D8B", "Сланцева"], ["red", "Червона"], ["lime", "Салатова"]
 ]);
 
 function isValidTodayLayoutShape(layout) {

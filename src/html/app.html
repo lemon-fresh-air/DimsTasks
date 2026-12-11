@@ -291,6 +291,19 @@
               <span aria-hidden="true"></span>
             </span>
           </label>
+          <label class="settings-row settings-select-row" for="accent-palette-select">
+            <span class="list-color-dot" aria-hidden="true"></span>
+            <span class="settings-copy"><strong>Кольорові акценти</strong><small>Для груп і списків</small></span>
+            <select id="accent-palette-select">
+              <option value="classic">Класична</option>
+              <option value="open-color">Open Color 6</option>
+              <option value="tailwind">Tailwind</option>
+            </select>
+          </label>
+          <fieldset id="interface-accent-options" class="settings-accent-field">
+            <legend>Акцент інтерфейсу</legend>
+            <div class="color-options"></div>
+          </fieldset>
           <label class="settings-row settings-select-row" for="start-screen-select">
             <span class="overview-icon" aria-hidden="true"></span>
             <span class="settings-copy"><strong>Стартовий екран</strong><small>Відкривати після запуску</small></span>
@@ -520,6 +533,10 @@
     <form id="list-editor-form" class="list-editor-form">
       <label for="list-editor-name">Назва</label>
       <input id="list-editor-name" name="name" type="text" maxlength="80" autocomplete="off" required>
+      <fieldset class="list-color-field">
+        <legend>Колір списку</legend>
+        <div id="list-color-options" class="color-options"></div>
+      </fieldset>
       <label class="list-editor-archive-row"><span>Архівований</span><span class="theme-switch"><input id="list-editor-archived" type="checkbox" role="switch"><span aria-hidden="true"></span></span></label>
       <p id="list-editor-error" class="form-error" role="alert" hidden></p>
       <button id="list-editor-save" class="primary-action" type="submit">Зберегти</button>

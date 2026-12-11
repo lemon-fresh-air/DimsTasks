@@ -546,6 +546,18 @@ const projectDb = {
   deleteManyWithTasks: (projectIds, updatedAt, detachTasks) => moveToTrash({ projectIds, detachTasks, deletedAt: updatedAt })
 };
 
+function updateAppearanceSettings(changes) {
+  return transact("settings", "readwrite", (_tx, stores) => {
+    const request = stores.settings.get(APPEARANCE_SETTINGS_ID);
+    request.onsuccess = () => {
+      const current = request.result;
+      const now = new Date().toISOString();
+      stores.settings.put({ id: APPEARANCE_SETTINGS_ID, entityVersion: 1, theme: "light", useSystemTheme: true,
+        ...current, ...changes, createdAt: current?.createdAt || now, updatedAt: now });
+    };
+  });
+}
+
 function updateWorkflowSettings(changes) {
   return transact("settings", "readwrite", (_tx, stores) => {
     const request = stores.settings.get(WORKFLOW_SETTINGS_ID);
@@ -674,41 +686,19 @@ const settingsDb = {
     const settings = await appDb.get("settings", APPEARANCE_SETTINGS_ID);
     return {
       theme: settings?.theme === "dark" ? "dark" : "light",
-      useSystemTheme: settings?.useSystemTheme !== false
+      useSystemTheme: settings?.useSystemTheme !== false,
+      accentPalette: ["open-color", "tailwind"].includes(settings?.accentPalette) ? settings.accentPalette : "classic",
+      interfaceAccent: settings?.interfaceAccent
     };
   },
   theme: async () => {
     const settings = await appDb.get("settings", APPEARANCE_SETTINGS_ID);
     return settings?.theme === "dark" ? "dark" : "light";
   },
-  setTheme: async theme => {
-    const diagnosticOp = typeof diagnostics === "undefined" ? null : diagnostics.context();
-    const current = await appDb.get("settings", APPEARANCE_SETTINGS_ID);
-    const put = diagnosticOp ? diagnostics.bind(diagnosticOp, appDb.put) : appDb.put;
-    const now = new Date().toISOString();
-    await put("settings", {
-      id: APPEARANCE_SETTINGS_ID,
-      entityVersion: 1,
-      theme: theme === "dark" ? "dark" : "light",
-      useSystemTheme: current?.useSystemTheme !== false,
-      createdAt: current?.createdAt || now,
-      updatedAt: now
-    });
-  },
-  setUseSystemTheme: async useSystemTheme => {
-    const diagnosticOp = typeof diagnostics === "undefined" ? null : diagnostics.context();
-    const current = await appDb.get("settings", APPEARANCE_SETTINGS_ID);
-    const put = diagnosticOp ? diagnostics.bind(diagnosticOp, appDb.put) : appDb.put;
-    const now = new Date().toISOString();
-    await put("settings", {
-      id: APPEARANCE_SETTINGS_ID,
-      entityVersion: 1,
-      theme: current?.theme === "dark" ? "dark" : "light",
-      useSystemTheme: useSystemTheme === true,
-      createdAt: current?.createdAt || now,
-      updatedAt: now
-    });
-  },
+  setTheme: theme => updateAppearanceSettings({ theme: theme === "dark" ? "dark" : "light" }),
+  setUseSystemTheme: useSystemTheme => updateAppearanceSettings({ useSystemTheme: useSystemTheme === true }),
+  setAccentPalette: accentPalette => updateAppearanceSettings({ accentPalette }),
+  setInterfaceAccent: interfaceAccent => updateAppearanceSettings({ interfaceAccent }),
   todayListId: async () => {
     const settings = await appDb.get("settings", TASK_DEFAULTS_SETTINGS_ID);
     return typeof settings?.todayListId === "string" ? settings.todayListId : null;
