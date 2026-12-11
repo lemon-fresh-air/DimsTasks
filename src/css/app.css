@@ -191,6 +191,7 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .today-group-rename-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:4px; }
 .today-group-options { display:grid; gap:5px; }
 .today-group-options button { min-height:46px; display:flex; align-items:center; gap:12px; border:0; border-radius:12px; padding:6px 10px; background:var(--control); color:var(--text); text-align:left; font:650 1rem/1.25 system-ui,sans-serif; }
+.today-group-options button[data-color="amber"] { margin-top:6px; }
 .today-group-options button:focus-visible,.today-group-cancel:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .today-group-swatch { width:23px; height:23px; flex:0 0 auto; border-radius:7px; border:1px solid color-mix(in srgb,var(--text) 25%,transparent); }
 .today-group-merge-swatch { border-radius:50%; }
@@ -381,13 +382,14 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .main-menu-count { grid-column:3; grid-row:1; min-width:2ch; justify-self:end; color:var(--muted); text-align:right; font-size:.84rem; font-weight:650; font-variant-numeric:tabular-nums; }
 .menu-placeholder-icon { width:20px; height:20px; justify-self:center; border:2px solid currentColor; border-radius:5px; }
 .list-color-dot { width:var(--marker-dot-size); height:var(--marker-dot-size); flex:0 0 auto; justify-self:center; border-radius:50%; background:var(--muted); }
-.interface-accent-swatch { width:22px; height:22px; border-radius:50%; background:var(--accent); }
+.interface-accent-swatch, #list-color-options .list-color-dot { width:22px; height:22px; border-radius:50%; }
 .settings-accent-field { margin:0; padding:10px 14px; min-inline-size:0; border:0; }
 .settings-accent-field legend { padding:0; margin:0 14px; font-weight:650; }
-.settings-accent-field .color-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(36px,1fr)); }
-.settings-accent-field .color-options label { justify-self:center; }
+.settings-accent-field .color-options, #list-color-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(36px,1fr)); }
+.settings-accent-field .color-options label, #list-color-options label { justify-self:center; }
 .list-color-field { margin:0; padding:0; min-inline-size:0; border:0; }
 .color-options { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+.interface-accent-swatch { background:var(--accent); }
 .color-options label { position:relative; display:grid; place-items:center; inline-size:36px; block-size:40px; cursor:pointer; }
 .color-options input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
 .color-options input:checked + span { outline:2px solid currentColor; outline-offset:4px; }

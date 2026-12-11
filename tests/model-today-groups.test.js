@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "src", "js", "model.js"), "utf8");
 const context = vm.createContext({ crypto: { randomUUID: () => "generated" }, INBOX_LIST_ID: "inbox" });
-vm.runInContext(`${source}\nthis.model = { isValidTodayLayoutShape, normalizeTodayGroups, createTodayGroup, assignTodayGroupTasks, removeTodayGroupTasks, ungroupTodayGroup, setTodayGroupCollapsed, setTodayGroupTitle, recolorTodayGroup, moveTodayOuterItem, reorderTodayOuterTaskBlock, shiftTodayGroupTask, reorderTodayGroupTaskBlock, moveDayPlanTaskBlock, carryTodayProjectGroup };`, context);
+vm.runInContext(`${source}\nthis.model = { resolveAccentColorId, isValidTodayLayoutShape, normalizeTodayGroups, createTodayGroup, assignTodayGroupTasks, removeTodayGroupTasks, ungroupTodayGroup, setTodayGroupCollapsed, setTodayGroupTitle, recolorTodayGroup, moveTodayOuterItem, reorderTodayOuterTaskBlock, shiftTodayGroupTask, reorderTodayGroupTaskBlock, moveDayPlanTaskBlock, carryTodayProjectGroup };`, context);
 const m = context.model;
 const date = "2026-10-23";
 const tasks = ["a", "b", "c", "d", "e"].map((id, i) => ({ id, todayPosition: i, createdAt: `2026-10-23T0${i}:00:00Z` }));
@@ -68,6 +68,31 @@ test("creation takes the first selected slot and preserves visible member order 
   assert.deepEqual(tasks, before);
   assert.equal(m.normalizeTodayGroups(group, tasks, "2026-10-24"), null);
   assert.throws(() => m.createTodayGroup(group, tasks, date, "#2D9E6B", ["a"], "another"));
+});
+
+test("palette aliases resolve without changing stored group colors", () => {
+  for (const palette of ["classic", "open-color", "tailwind"]) {
+    const green = palette === "tailwind" ? "green-tw" : "#2D9E6B";
+    for (const [id, expected] of Object.entries({
+      green: "#2D9E6B", emerald: "#2D9E6B", "green-tw": green,
+      purple: "#9B59B6", violet: "#9B59B6", "purple-tw": "purple-tw"
+    })) {
+      assert.equal(m.resolveAccentColorId(id, palette), expected);
+      const original = m.createTodayGroup(null, tasks, date, id, ["b"], "group");
+      assert.equal(m.normalizeTodayGroups(original, tasks, date).groups[0].color, id);
+    }
+  }
+});
+
+test("all extra Tailwind colors survive group creation, recoloring and normalization", () => {
+  const initial = m.createTodayGroup(null, tasks, date, "#2D9E6B", ["b"], "group");
+  for (const color of ["amber", "green-tw", "teal", "cyan", "sky", "indigo", "purple-tw", "fuchsia", "rose", "stone", "taupe"]) {
+    const created = m.createTodayGroup(initial, tasks, date, color, ["c"], "extra");
+    assert.equal(m.isValidTodayLayoutShape(created), true);
+    assert.deepEqual(Array.from(m.normalizeTodayGroups(created, tasks, date).groups, group => group.color), ["#2D9E6B", color]);
+    const recolored = m.recolorTodayGroup(initial, tasks, date, "group", color);
+    assert.equal(recolored.groups[0].color, color);
+  }
 });
 
 test("assignment, removal, and ungrouping preserve positions and return baseline after last group", () => {

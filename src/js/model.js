@@ -460,14 +460,43 @@ const ACCENT_COLORS = [
   { id: "#E05E87", tailwind: "pink", openColor: "#E64980", label: "Рожевий" },
   { id: "#607D8B", tailwind: "slate", openColor: "#868E96", label: "Сірий" },
   { id: "red", tailwind: "red", label: "Червоний" },
-  { id: "lime", tailwind: "lime", label: "Салатовий" }
+  { id: "lime", tailwind: "lime", label: "Салатовий" },
+  { id: "amber", tailwind: "amber", label: "Бурштиновий" },
+  { id: "green-tw", tailwind: "green", label: "Зелений" },
+  { id: "teal", tailwind: "teal", label: "Бірюзовий" },
+  { id: "cyan", tailwind: "cyan", label: "Блакитний" },
+  { id: "sky", tailwind: "sky", label: "Небесний" },
+  { id: "indigo", tailwind: "indigo", label: "Індиго" },
+  { id: "purple-tw", tailwind: "purple", label: "Пурпурний" },
+  { id: "fuchsia", tailwind: "fuchsia", label: "Фуксія" },
+  { id: "rose", tailwind: "rose", label: "Трояндовий" },
+  { id: "stone", tailwind: "stone", label: "Кам'яний" },
+  { id: "taupe", tailwind: "taupe", label: "Коричнево-сірий" }
 ];
-const TODAY_GROUP_COLORS = ACCENT_COLORS.map(color => color.id);
+const LEGACY_ACCENT_IDS = new Map([["green", "#2D9E6B"], ["purple", "#9B59B6"]]);
+
+function resolveAccentColorId(id, palette) {
+  if (palette !== "tailwind" && id === "green-tw") return LEGACY_ACCENT_IDS.get("green");
+  return LEGACY_ACCENT_IDS.get(id) || ACCENT_COLORS.find(color => color.tailwind === id)?.id || id;
+}
+
+const TODAY_GROUP_COLORS = [
+  ...ACCENT_COLORS.map(color => color.id),
+  ...LEGACY_ACCENT_IDS.keys(),
+  ...ACCENT_COLORS.filter(color => color.openColor).map(color => color.tailwind)
+];
 const TODAY_GROUP_NAMES = new Map([
   ["#E05A3A", "Помаранчева"], ["#3A7BD5", "Синя"], ["#2D9E6B", "Зелена"],
   ["#9B59B6", "Фіолетова"], ["#D4A017", "Жовта"], ["#E05E87", "Рожева"],
-  ["#607D8B", "Сланцева"], ["red", "Червона"], ["lime", "Салатова"]
+  ["#607D8B", "Сланцева"], ["red", "Червона"], ["lime", "Салатова"],
+  ["amber", "Бурштинова"], ["green-tw", "Зелена"], ["teal", "Бірюзова"],
+  ["cyan", "Блакитна"], ["sky", "Небесна"], ["indigo", "Індиго"],
+  ["purple-tw", "Пурпурна"], ["fuchsia", "Фуксія"], ["rose", "Трояндова"],
+  ["stone", "Кам'яна"], ["taupe", "Коричнево-сіра"]
 ]);
+for (const id of TODAY_GROUP_COLORS) {
+  if (!TODAY_GROUP_NAMES.has(id)) TODAY_GROUP_NAMES.set(id, TODAY_GROUP_NAMES.get(resolveAccentColorId(id, "tailwind")));
+}
 
 function isValidTodayLayoutShape(layout) {
   if (!layout || typeof layout !== "object" || Array.isArray(layout)

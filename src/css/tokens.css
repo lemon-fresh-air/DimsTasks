@@ -3,11 +3,36 @@
 
 :root[data-theme="dark"] { color-scheme:dark; --bg:#1c1b1b; --surface:#272729; --text:#f2f2f3; --muted:#a5a5aa; --line:#3a3a3d; --accent:#8fa8c5; --on-accent:#17191c; --success:#45b875; --date:#65c487; --date-past:#a0a0a0; --date-tomorrow:#e0aa57; --date-future:#c0c1c4; --danger:#c73b35; --overlay:rgba(0,0,0,.68); --selected:#303b47; --control:#303033; --control-strong:#36363a; --control-disabled:#2d2d30; --control-disabled-text:#8e8e93; --toggle-border:#99999f; --toast-action:#a9c9f4; --shadow-control:0 2px 9px -4px rgb(0 0 0 / 40%); --shadow-sheet:0 6px 22px -6px rgb(0 0 0 / 44%); --shadow-raised:0 9px 26px -6px rgb(0 0 0 / 52%); --shadow-drag-filter:0 6px 10px rgb(0 0 0 / 38%); }
 
+:root[data-group-palette="tailwind"] {
+  --text:#1C1917;
+  --muted:#57534D;
+  --line:#E7E5E4;
+  --control:#F5F5F4;
+  --control-strong:#E7E5E4;
+  --control-disabled:#EEEDEC;
+  --control-disabled-text:#57534D;
+  --toggle-border:#A6A09B;
+  --date-future:#44403B;
+}
+
+:root[data-theme="dark"][data-group-palette="tailwind"] {
+  --bg:#1C1917;
+  --surface:#292524;
+  --text:#F5F5F4;
+  --muted:#A6A09B;
+  --line:#44403B;
+  --control:#322E2C;
+  --control-strong:#393532;
+  --control-disabled:#2E2A29;
+  --control-disabled-text:#8F8983;
+  --toggle-border:#A6A09B;
+  --date-future:#D6D3D1;
+}
 /* Tailwind: кольори груп і акценти інтерфейсу. */
 :root {
-  --g-red: #E7000B;
+  --g-red: #E7000B;  /* Червоний · red-700 */
   --g-red-ink: #C10007;
-  --g-orange: #F54900;
+  --g-orange: #F54900;  /* Помаранчевий · orange-700 */
   --g-orange-ink: #CA3500;
   --g-yellow: #D08700;  /* Жовтий · yellow-600 */
   --g-yellow-ink: #A65F00;
@@ -15,14 +40,36 @@
   --g-lime-ink: #497D00;
   --g-emerald: #009966;  /* Смарагдовий · emerald-600 */
   --g-emerald-ink: #007A55;
-  --g-blue: #155DFC;
+  --g-blue: #155DFC;  /* Синій · blue-700 */
   --g-blue-ink: #1447E6;
-  --g-violet: #7F22FE;
+  --g-violet: #7F22FE;  /* Фіолетовий · violet-700 */
   --g-violet-ink: #7008E7;
   --g-pink: #F6339A;  /* Рожевий · pink-500 */
   --g-pink-ink: #C6005C;
-  --g-slate: #45556C;
+  --g-slate: #45556C;  /* Сірий · slate-700 */
   --g-slate-ink: #314158;
+  --g-amber: #E17100;  /* Бурштиновий · amber-600 */
+  --g-amber-ink: #BB4D00;
+  --g-green: #00A63E;  /* Зелений · green-600 */
+  --g-green-ink: #008236;
+  --g-teal: #009689;  /* Бірюзовий · teal-600 */
+  --g-teal-ink: #00786F;
+  --g-cyan: #0092B8;  /* Блакитний · cyan-600 */
+  --g-cyan-ink: #007595;
+  --g-sky: #0084D1;  /* Небесний · sky-600 */
+  --g-sky-ink: #0069A8;
+  --g-indigo: #4F39F6;  /* Індиго · indigo-600 */
+  --g-indigo-ink: #432DD7;
+  --g-purple: #9810FA;  /* Пурпурний · purple-600 */
+  --g-purple-ink: #8200DB;
+  --g-fuchsia: #C800DE;  /* Фуксія · fuchsia-600 */
+  --g-fuchsia-ink: #A800B7;
+  --g-rose: #EC003F;  /* Трояндовий · rose-600 */
+  --g-rose-ink: #C70036;
+  --g-stone: #57534D;  /* Кам'яний · stone-600 */
+  --g-stone-ink: #44403B;
+  --g-taupe: #5B4F4B;  /* Коричнево-сірий · taupe-600 */
+  --g-taupe-ink: #473C39;
 }
 :root[data-theme="dark"] {
   --g-red: #FF6467;  /* Червоний · red-400 */
@@ -43,7 +90,37 @@
   --g-pink-ink: #FB64B6;
   --g-slate: #90A1B9;  /* Сірий · slate-400 */
   --g-slate-ink: #90A1B9;
+  --g-amber: #FFB900;  /* Бурштиновий · amber-400 */
+  --g-amber-ink: #FFB900;
+  --g-green: #05DF72;  /* Зелений · green-400 */
+  --g-green-ink: #05DF72;
+  --g-teal: #00D5BE;  /* Бірюзовий · teal-400 */
+  --g-teal-ink: #00D5BE;
+  --g-cyan: #00D3F2;  /* Блакитний · cyan-400 */
+  --g-cyan-ink: #00D3F2;
+  --g-sky: #00BCFF;  /* Небесний · sky-400 */
+  --g-sky-ink: #00BCFF;
+  --g-indigo: #7C86FF;  /* Індиго · indigo-400 */
+  --g-indigo-ink: #7C86FF;
+  --g-purple: #C27AFF;  /* Пурпурний · purple-400 */
+  --g-purple-ink: #C27AFF;
+  --g-fuchsia: #ED6AFF;  /* Фуксія · fuchsia-400 */
+  --g-fuchsia-ink: #ED6AFF;
+  --g-rose: #FF637E;  /* Трояндовий · rose-400 */
+  --g-rose-ink: #FF637E;
+  --g-stone: #A6A09B;  /* Кам'яний · stone-400 */
+  --g-stone-ink: #A6A09B;
+  --g-taupe: #ABA09C;  /* Коричнево-сірий · taupe-400 */
+  --g-taupe-ink: #ABA09C;
 }
+/* Відтінок виділення для вибраного акценту. */
+:root[data-accent]:not([data-accent="default"]) {
+  --selected:color-mix(in srgb,var(--accent) 10%,var(--surface));
+}
+:root[data-theme="dark"][data-accent]:not([data-accent="default"]) {
+  --selected:color-mix(in srgb,var(--accent) 16%,var(--surface));
+}
+
 .interface-accent-swatch[data-accent="default"] { --accent:#3D5268; --on-accent:#FFFFFF; }
 :root[data-theme="dark"] .interface-accent-swatch[data-accent="default"] { --accent:#8FA8C5; --on-accent:#17191C; }
 :root[data-accent="red"], .interface-accent-swatch[data-accent="red"] { --accent: #C10007; --on-accent: #FFFFFF; }

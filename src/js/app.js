@@ -1028,7 +1028,7 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
     return;
   }
   const isArchived = els.listEditorArchived.checked;
-  const color = new FormData(els.listEditorForm).get("accentColor");
+  const color = document.querySelector("#list-color-options").dataset.pickedColor;
   const customFields = { ...list.customFields };
   if (TODAY_GROUP_COLORS.includes(color)) customFields.accentColor = color;
   else if (color === "") delete customFields.accentColor;
@@ -1303,6 +1303,12 @@ function closeTodayGroupMergeDialog() {
   els.recolorSelectedGroup.focus({ preventScroll: true });
 }
 
+function findTodayGroupByColor(color) {
+  const groups = todayLayout?.groups || [];
+  return groups.find(group => group.color === color)
+    || groups.find(group => resolveAccentColorId(group.color, "tailwind") === color);
+}
+
 function todayGroupColorOption(color, name) {
   const button = document.createElement("button");
   button.type = "button";
@@ -1310,7 +1316,7 @@ function todayGroupColorOption(color, name) {
   const swatch = document.createElement("span");
   swatch.className = "today-group-swatch";
   swatch.style.backgroundColor = accentColor(color);
-  const existing = todayLayout?.groups.find(group => group.color === color);
+  const existing = findTodayGroupByColor(color);
   const label = document.createElement("span");
   label.textContent = existing?.title || name;
   if (existing) {
@@ -1327,7 +1333,7 @@ function openTodayGroupRecolorDialog() {
   if (!source) return;
   els.todayGroupRecolorOptions.replaceChildren(...todayGroupPickerColors().map(([color, name]) => {
     const button = todayGroupColorOption(color, name);
-    if (color === source.color) button.disabled = true;
+    if (color === resolveAccentColorId(source.color, document.documentElement.dataset.groupPalette)) button.disabled = true;
     return button;
   }));
   els.todayGroupRecolorBackdrop.hidden = false;
@@ -1337,10 +1343,10 @@ function openTodayGroupRecolorDialog() {
 function chooseTodayGroupColor(color) {
   const source = todayLayout?.groups.find(group => selectedTodayGroupIds.has(group.id));
   if (!source || source.color === color || !TODAY_GROUP_NAMES.has(color)) return;
-  const target = todayLayout.groups.find(group => group.color === color);
+  const target = findTodayGroupByColor(color);
   closeTodayGroupRecolorDialog();
   if (!target) { applyTodayGroupColor(source.id, color, source.id); return; }
-  pendingTodayGroupMerge = { sourceId: source.id, targetId: target.id, color };
+  pendingTodayGroupMerge = { sourceId: source.id, targetId: target.id, color: target.color };
   els.todayGroupMergeOptions.replaceChildren(...[source, target].map(group => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1455,7 +1461,7 @@ async function applyTodayGroupSelection(color) {
   try {
     await syncTodayLayout();
     const membership = new Map(todayLayout?.groups.flatMap(group => group.taskIds.map(id => [id, group.id])) || []);
-    const target = todayLayout?.groups.find(group => group.color === color);
+    const target = findTodayGroupByColor(color);
     if (color === "none" && ![...selected].some(id => membership.has(id))) return;
     if (target && [...selected].every(id => membership.get(id) === target.id)) return;
     await diagnostics.bind(diagnosticOp, changeTodayLayout)((layout, visible, date) => {

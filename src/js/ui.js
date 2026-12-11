@@ -498,20 +498,22 @@ const interfaceAccentLabels = new Map([
 ]);
 
 function accentColor(id, ink = false) {
-  const color = ACCENT_COLORS.find(color => color.id === id);
+  const color = ACCENT_COLORS.find(color => color.id === resolveAccentColorId(id, "tailwind"));
   if (!color) return "var(--muted)";
   const suffix = ink ? "-ink" : "";
-  const fallback = color.openColor ? id : `var(--g-${color.tailwind}${suffix})`;
-  return `var(--accent-color-${id.replace("#", "")}${suffix}, ${fallback})`;
+  const fallback = color.openColor ? color.id : `var(--g-${color.tailwind}${suffix})`;
+  return `var(--accent-color-${color.id.replace("#", "")}${suffix}, ${fallback})`;
 }
 
 function renderAccentPalette(palette) {
   document.querySelector("#accent-palette-select").value = palette;
   document.documentElement.dataset.groupPalette = palette;
-  for (const { id, openColor, tailwind } of ACCENT_COLORS) {
+  for (const { id } of ACCENT_COLORS) {
+    const resolved = resolveAccentColorId(id, palette);
+    const { openColor, tailwind } = ACCENT_COLORS.find(color => color.id === resolved);
     const variable = `--accent-color-${id.replace("#", "")}`;
     const tailwindColor = palette === "tailwind" || !openColor;
-    const fill = tailwindColor ? `var(--g-${tailwind})` : palette === "open-color" ? openColor : id;
+    const fill = tailwindColor ? `var(--g-${tailwind})` : palette === "open-color" ? openColor : resolved;
     document.documentElement.style.setProperty(variable, fill);
     document.documentElement.style.setProperty(`${variable}-ink`, tailwindColor ? `var(--g-${tailwind}-ink)` : fill);
   }
@@ -521,7 +523,10 @@ function activeAccentColors() {
   if (document.documentElement.dataset.groupPalette !== "tailwind") {
     return ACCENT_COLORS.filter(color => color.openColor);
   }
-  return ["red", "orange", "yellow", "lime", "emerald", "blue", "violet", "pink", "slate"]
+  return [
+    "red", "orange", "yellow", "lime", "emerald", "blue", "violet", "pink", "slate",
+    "amber", "green", "teal", "cyan", "sky", "indigo", "purple", "fuchsia", "rose", "stone", "taupe"
+  ]
     .map(id => ACCENT_COLORS.find(color => color.tailwind === id));
 }
 
@@ -568,15 +573,22 @@ function setListGlyph(icon, list, systemClass = "inbox-icon") {
 }
 
 function renderListColorOptions(list) {
-  const saved = list.customFields?.accentColor;
-  const selected = TODAY_GROUP_COLORS.includes(saved) ? saved : "";
-  const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
+  const palette = document.documentElement.dataset.groupPalette;
+  const selected = resolveAccentColorId(list.customFields?.accentColor, palette) || "";
+  const tailwind = palette === "tailwind";
   const options = [{ id: "", label: "Без кольору" }, ...activeAccentColors()];
-  document.querySelector("#list-color-options").replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
+  const picker = document.querySelector("#list-color-options");
+  delete picker.dataset.pickedColor;
+  picker.replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
     const dot = document.createElement("span");
     dot.className = "list-color-dot";
     dot.style.backgroundColor = accentColor(id);
-    return createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
+    const option = createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
+    const input = option.querySelector("input");
+    const rememberChoice = () => { picker.dataset.pickedColor = id; };
+    input.addEventListener("click", rememberChoice);
+    input.addEventListener("change", rememberChoice);
+    return option;
   }));
 }
 
