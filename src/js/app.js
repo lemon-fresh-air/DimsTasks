@@ -1004,7 +1004,9 @@ function syncListSectionSelection() {
   const valid = new Set(regular ? orderedListSections().map(section => section.id) : []);
   for (const id of selectedListSectionIds) if (!valid.has(id)) selectedListSectionIds.delete(id);
   const selected = selectedListSectionIds.size > 0;
-  syncConversionMenu("section", selectedListSectionIds.size === 1 && !isListArchived(activeList()));
+  syncConversionMenu("section", selected);
+  document.querySelector('#section-conversion-menu [data-convert-placement="section"]').disabled =
+    selectedListSectionIds.size !== 1 || isListArchived(activeList());
   document.querySelector("#list-section-selection-toolbar").hidden = !selected;
   document.querySelector("#list-section-selection-count").textContent = `Секцій: ${selectedListSectionIds.size}`;
   document.querySelector("#list-section-rename").disabled = selectedListSectionIds.size !== 1 || projectSectionBusy;
