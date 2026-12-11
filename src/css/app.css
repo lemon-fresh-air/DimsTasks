@@ -1301,10 +1301,10 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 #project-description-dialog .rich-description { flex:1 1 auto; min-height:44px; max-height:none; }
 #project-description-dialog .rich-toolbar,#project-description-dialog > .primary-action { flex:none; }
 #project-description-dialog > .primary-action { margin:0; }
-#editor-save-confirm { width:min(390px,calc(100% - 24px)); }
-#editor-save-confirm h2 { margin:0 0 16px; font-size:1.2rem; }
-#editor-save-confirm form { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
-#editor-save-confirm form button { min-height:44px; padding:0 14px; border:0; border-radius:10px; font:inherit; cursor:pointer; }
+:is(#editor-save-confirm,#task-clear-description-dialog) { width:min(390px,calc(100% - 24px)); }
+:is(#editor-save-confirm,#task-clear-description-dialog) h2 { margin:0 0 16px; font-size:1.2rem; }
+:is(#editor-save-confirm,#task-clear-description-dialog) form { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
+:is(#editor-save-confirm,#task-clear-description-dialog) form button { min-height:44px; padding:0 14px; border:0; border-radius:10px; font:inherit; cursor:pointer; }
 #project-date-countdown { margin:12px 0; }
 #project-date-countdown[hidden] { display:none!important; }
 @media (max-width:380px) { .project-editor .project-default-list-row { align-items:flex-start; flex-direction:column; gap:0; } .project-editor .project-default-list-row select { max-width:100%; width:100%; } }

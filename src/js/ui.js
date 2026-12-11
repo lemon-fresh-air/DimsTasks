@@ -1293,11 +1293,13 @@ function showTaskEditor() {
 const taskDescriptionToggle = document.querySelector("#task-description-toggle");
 const taskDescriptionEdit = document.querySelector("#task-description-edit");
 const taskDescriptionLabel = document.querySelector("#task-description-label");
+const taskClearDescription = document.querySelector("#task-clear-description");
 const taskDescriptionCopyActions = [...document.querySelectorAll('[data-rich-target="task-description"]')];
 
 function syncTaskDescriptionActions() {
   const hasDescription = Boolean(els.description.value.trim());
   taskDescriptionEdit.textContent = hasDescription ? "Редагувати" : "Додати опис";
+  taskClearDescription.hidden = !hasDescription || !els.editor.dataset.taskId;
   for (const action of taskDescriptionCopyActions) action.hidden = !hasDescription;
   return hasDescription;
 }

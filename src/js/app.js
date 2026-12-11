@@ -3217,6 +3217,46 @@ els.taskActionsTrigger.addEventListener("click", event => {
 els.taskActionsMenu.addEventListener("click", event => {
   if (event.target.closest("button")) closeTaskActionsMenu({ returnFocus: Boolean(event.target.closest("[data-rich-copy]")) });
 });
+const taskClearDescriptionDialog = document.querySelector("#task-clear-description-dialog");
+taskClearDescription.addEventListener("click", () => {
+  closeTaskActionsMenu({ returnFocus: true });
+  taskClearDescriptionDialog.showModal();
+});
+const taskClearDescriptionButtons = [...taskClearDescriptionDialog.querySelectorAll("button")];
+taskClearDescriptionDialog.addEventListener("cancel", event => {
+  if (taskClearDescriptionButtons[0].disabled) event.preventDefault();
+});
+taskClearDescriptionDialog.addEventListener("submit", async event => {
+  if (event.submitter?.value !== "clear") return;
+  event.preventDefault();
+  if (taskClearDescriptionButtons[0].disabled) return;
+  if (!ensureCurrentDay()) { taskClearDescriptionDialog.close(); return; }
+
+  for (const button of taskClearDescriptionButtons) button.disabled = true;
+  try {
+    await favoriteWrite;
+    const task = tasks.find(item => item.id === els.editor.dataset.taskId);
+    if (!task) { taskClearDescriptionDialog.close(); return; }
+    const session = taskEditorSession;
+    await taskDb.put({ ...task, description: "", updatedAt: new Date().toISOString() });
+    if (session === taskEditorSession && task.id === els.editor.dataset.taskId) {
+      els.description.value = "";
+      taskDescriptionToggle.setAttribute("aria-expanded", "false");
+      const initialState = JSON.parse(els.editor.dataset.initialState);
+      initialState.description = "";
+      els.editor.dataset.initialState = JSON.stringify(initialState);
+      resizeDescription();
+      updateDesktopSaveState();
+    }
+    taskClearDescriptionDialog.close();
+    await refresh();
+    toast("Опис стерто");
+  } catch (_error) {
+    toast("Не вдалося оновити завдання");
+  } finally {
+    for (const button of taskClearDescriptionButtons) button.disabled = false;
+  }
+});
 document.querySelector("#task-add-checklist").addEventListener("click", () => {
   openDescriptionEdit();
   els.description.closest(".rich-description-shell").querySelector('[data-rich-command="checklist"]').click();

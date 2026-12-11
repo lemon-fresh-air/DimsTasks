@@ -151,6 +151,13 @@
     </form>
   </section>
 </div>
+<dialog id="task-clear-description-dialog" class="project-settings-dialog" aria-labelledby="task-clear-description-title">
+  <h2 id="task-clear-description-title">Стерти опис завдання?</h2>
+  <form method="dialog">
+    <button type="submit" value="cancel" autofocus>Скасувати</button>
+    <button class="primary-action dialog-confirm-destructive" type="submit" value="clear">Так, стерти</button>
+  </form>
+</dialog>
 <dialog id="editor-save-confirm" class="project-settings-dialog" aria-labelledby="editor-save-question">
   <h2 id="editor-save-question"></h2>
   <form method="dialog">
@@ -595,6 +602,7 @@
       <button id="duplicate-open-task" class="project-attribute" type="button" role="menuitem" aria-haspopup="dialog" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M8 16H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3"/><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M11 14h6m-3-3v6"/></svg><span>Дублювати завдання</span></button>
       <button id="task-copy-description" class="project-attribute" type="button" role="menuitem" data-rich-copy="description" data-rich-target="task-description" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-copy"/></svg><span>Копіювати опис</span></button>
       <button class="project-attribute" type="button" role="menuitem" data-rich-copy="title-description" data-rich-target="task-description" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-copy"/></svg><span>Копіювати опис із назвою</span></button>
+      <button id="task-clear-description" class="task-delete-action" type="button" role="menuitem" aria-haspopup="dialog" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-delete"/></svg><span>Стерти опис</span></button>
       <button id="task-add-checklist" class="project-attribute" type="button" role="menuitem"><span class="checklist-icon" aria-hidden="true">☑</span><span>Додати чекліст</span></button>
       <button id="task-add-today" class="project-attribute" type="button" role="menuitem" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-today"/></svg><span>Додати до «Сьогодні»</span></button>
       <button id="task-merge-checklist" class="project-attribute" type="button" role="menuitem" hidden><span class="checklist-icon" aria-hidden="true">☑</span><span>Злити чекліст із завданням</span></button>
