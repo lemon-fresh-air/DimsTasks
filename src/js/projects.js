@@ -466,9 +466,7 @@ function renderProjectTask(task, target = projectEls.taskList) {
   const date = row.querySelector(".task-date");
   renderTaskDueDate(date, task);
   renderTaskTodayIndicator(row.querySelector(".task-today-indicator"), task);
-  const projectBadge = row.querySelector(".task-project");
-  projectBadge.hidden = !project || task.projectId === activeProjectId;
-  row.querySelector(".task-project-name").textContent = project?.title || "";
+  renderTaskProjectBadges(row, task, task.projectId === activeProjectId ? null : project);
   row.querySelector(".task-list-name").textContent = displayListTitle(list);
   const taskListIcon = row.querySelector(".task-list .inbox-icon");
   taskListIcon.className = list?.kind === "regular" ? "list-menu-icon" : "inbox-icon";

@@ -1177,6 +1177,15 @@ els.toastAction.addEventListener("click", async () => {
   if (action) await action();
 });
 
+function renderTaskProjectBadges(row, task, project) {
+  const savedSteps = Array.isArray(task.savedSteps) && task.savedSteps.length > 0;
+  row.querySelector(".task-project").hidden = !project;
+  row.querySelector(".task-project-name").textContent = project?.title || "";
+  row.querySelector(".task-saved-steps").hidden = !savedSteps;
+  row.querySelector(".task-project-badges").hidden = !project && !savedSteps;
+  return Boolean(project) || savedSteps;
+}
+
 function renderTaskCardDetails(row, task, taskLists, taskProjects, { contextList = null, listSections = [], showListSection = contextList?.kind === "today" } = {}) {
   row.querySelector(".task-text").textContent = task.title;
   const description = task.description?.trim();
@@ -1192,9 +1201,7 @@ function renderTaskCardDetails(row, task, taskLists, taskProjects, { contextList
   renderTaskDueDate(taskDate, task);
   renderTaskTodayIndicator(row.querySelector(".task-today-indicator"), task);
   const taskProject = taskProjects.find(project => project.id === task.projectId);
-  const projectBadge = row.querySelector(".task-project");
-  projectBadge.hidden = !taskProject;
-  row.querySelector(".task-project-name").textContent = taskProject?.title || "";
+  const hasProjectBadges = renderTaskProjectBadges(row, task, taskProject);
   const taskList = taskLists.find(list => list.id === (task.listId || INBOX_LIST_ID))
     || taskLists.find(list => list.kind === "inbox");
   const taskListBadge = row.querySelector(".task-list");
@@ -1209,8 +1216,10 @@ function renderTaskCardDetails(row, task, taskLists, taskProjects, { contextList
   taskListIcon.className = taskList?.kind === "regular" ? "list-menu-icon" : "inbox-icon";
   const manualToday = task.status === "active" && task.addedToTodayDate === localDateValue();
   row.querySelector(".task-meta-primary").hidden = !task.dueDate && !manualToday && !showTaskList;
-  row.querySelector(".task-meta").hidden = !task.dueDate && !manualToday && !taskProject && !showTaskList;
-  row.querySelector(".task-open").setAttribute("aria-label", `Відкрити деталі: ${task.title}`);
+  row.querySelector(".task-meta").hidden = !task.dueDate && !manualToday && !hasProjectBadges && !showTaskList;
+  const savedStepsLabel = row.querySelector(".task-saved-steps");
+  row.querySelector(".task-open").setAttribute("aria-label",
+    `Відкрити деталі: ${task.title}${savedStepsLabel.hidden ? "" : `, ${savedStepsLabel.textContent}`}`);
 }
 
 function selectedTasksForToday(records, selectedIds) {

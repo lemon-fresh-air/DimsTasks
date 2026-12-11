@@ -289,6 +289,12 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .task-project { background:color-mix(in srgb,var(--accent) 9%,var(--surface)); color:var(--accent); }
 .task-project[hidden] { display:none; }
 .task-project .projects-icon { width:14px; height:14px; flex:0 0 auto; }
+.task-project-badges { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; }
+.task-project-badges[hidden],.task-saved-steps[hidden] { display:none; }
+.task-saved-steps { display:inline-flex; flex:none; align-items:center; gap:5px; color:var(--accent); font-size:.75rem; }
+.task-saved-steps .selection-glyph { width:16px; height:16px; flex:none; stroke-width:1.7; }
+.task-project + .task-saved-steps { border-inline-start:1px solid var(--line); padding-inline-start:8px; }
+.task-project[hidden] + .task-saved-steps { border:0; padding:0; }
 .task-list { margin-left:auto; flex:0 1 auto; min-width:0; overflow:hidden; flex-wrap:nowrap; background:var(--control); color:var(--muted); }
 .task-list .inbox-icon,.task-list .list-menu-icon { width:14px; height:14px; flex:0 0 auto; }
 .task-project-name,.task-list-name { min-width:0; display:block; overflow:hidden; text-overflow:ellipsis; }
