@@ -24,6 +24,7 @@
       <div class="task-selection-more">
         <button id="task-selection-more-trigger" class="toolbar-action" type="button" aria-label="Додаткові дії з вибраним" aria-expanded="false" aria-controls="task-selection-more-menu" hidden><span class="selection-more-dots" aria-hidden="true"></span></button>
         <div id="task-selection-more-menu" class="task-actions-menu" hidden>
+          <button id="remove-selected-list-section" type="button" aria-haspopup="dialog" hidden><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-group"/></svg><span>Прибрати із секції</span></button>
           <button id="select-all-tasks" class="project-attribute" type="button" aria-pressed="false"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-all"/><path class="selection-all-check" d="m7.5 12 3 3 6-6"/></svg><span>Виділити все</span></button>
           <button id="copy-selected-tasks" class="project-attribute" type="button"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#selection-icon-copy"/></svg><span>Копіювати як текст</span></button>
           <button id="selected-task-favorite-action" class="project-attribute" type="button"><svg class="selection-glyph favorite-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-favorite"/></svg><span>Додати до улюбленого</span></button>
@@ -49,7 +50,7 @@
           <button id="delete-selected-group" class="toolbar-action destructive" type="button" aria-label="Видалити вибрані групи" aria-haspopup="dialog"><span class="trash-icon" aria-hidden="true"></span></button>
         </div>
     </div>
-    <div id="list-section-selection-toolbar" class="list-section-selection-toolbar" hidden><button id="list-section-selection-close" class="toolbar-action" type="button" aria-label="Завершити виділення секцій"><span class="back-icon" aria-hidden="true"></span></button><strong id="list-section-selection-count"></strong><button class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними секціями"><span class="selection-more-dots" aria-hidden="true"></span></button><div class="selection-actions"><button id="list-section-rename" class="toolbar-action" type="button" aria-label="Перейменувати секцію"><span class="rename-group-icon" aria-hidden="true">T</span></button><button id="list-section-dissolve" class="toolbar-action" type="button" aria-label="Розпустити секції"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8l-5-5m13 5 5-5M8 16l-5 5m13-5 5 5"/></svg></button><button id="list-section-delete" class="toolbar-action destructive" type="button" aria-label="Видалити секції із завданнями"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-delete"/></svg></button></div></div>
+    <div id="list-section-selection-toolbar" class="list-section-selection-toolbar" hidden><button id="list-section-selection-close" class="toolbar-action" type="button" aria-label="Завершити виділення секцій"><span class="back-icon" aria-hidden="true"></span></button><strong id="list-section-selection-count"></strong><button id="section-conversion-more" class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними секціями" aria-haspopup="menu" aria-expanded="false" aria-controls="section-conversion-menu" data-conversion-more><span class="selection-more-dots" aria-hidden="true"></span></button><div id="section-conversion-menu" class="task-actions-menu conversion-menu" role="menu" hidden><button type="button" role="menuitem" data-convert-placement="section"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-move"/></svg><span>Перетворити на список</span></button></div><div class="selection-actions"><button id="list-section-rename" class="toolbar-action" type="button" aria-label="Перейменувати секцію"><span class="rename-group-icon" aria-hidden="true">T</span></button><button id="list-section-dissolve" class="toolbar-action" type="button" aria-label="Розпустити секції"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8l-5-5m13 5 5-5M8 16l-5 5m13-5 5 5"/></svg></button><button id="list-section-delete" class="toolbar-action destructive" type="button" aria-label="Видалити секції із завданнями"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-delete"/></svg></button></div></div>
   </header>
   <main><section class="task-section" aria-labelledby="current-list-heading">
     <ul id="task-list" aria-live="polite"></ul>
@@ -158,6 +159,15 @@
     <button class="primary-action dialog-confirm-destructive" type="submit" value="clear">Так, стерти</button>
   </form>
 </dialog>
+<dialog id="remove-selected-list-section-dialog" class="project-settings-dialog" aria-labelledby="remove-selected-list-section-title" aria-describedby="remove-selected-list-section-copy">
+  <header>
+    <h3 id="remove-selected-list-section-title">Прибрати із секції?</h3>
+    <button class="editor-modal-close" type="button" aria-label="Скасувати" autofocus>×</button>
+  </header>
+  <p id="remove-selected-list-section-copy">Вибрані завдання залишаться в цьому списку без секції.</p>
+  <p class="form-error" role="alert" hidden>Не вдалося прибрати завдання із секції.</p>
+  <button class="primary-action" type="button">Прибрати із секції</button>
+</dialog>
 <dialog id="editor-save-confirm" class="project-settings-dialog" aria-labelledby="editor-save-question">
   <h2 id="editor-save-question"></h2>
   <form method="dialog">
@@ -238,7 +248,7 @@
       <div id="main-menu-selection-toolbar" class="main-menu-selection-toolbar" hidden>
         <button id="main-menu-selection-close" class="toolbar-action" type="button" aria-label="Завершити виділення"><span class="back-icon" aria-hidden="true"></span></button>
         <p id="main-menu-selection-count">Вибрано: 0</p>
-        <button class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними списками"><span class="selection-more-dots" aria-hidden="true"></span></button>
+        <button id="list-conversion-more" class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними списками" aria-haspopup="menu" aria-expanded="false" aria-controls="list-conversion-menu" data-conversion-more><span class="selection-more-dots" aria-hidden="true"></span></button><div id="list-conversion-menu" class="task-actions-menu conversion-menu" role="menu" hidden><button type="button" role="menuitem" data-convert-placement="list"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-move"/></svg><span>Перетворити на секцію</span></button></div>
         <div class="selection-actions" aria-label="Дії з вибраними списками">
           <button id="main-menu-delete-selected" class="toolbar-action destructive" type="button" aria-label="Видалити вибрані списки"><span class="trash-icon" aria-hidden="true"></span></button>
         </div>
@@ -431,7 +441,7 @@
         </div>
       </section>
     </div>
-    <p class="settings-version"><span>Версія 0.41 · 10 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.42 · 12 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -803,11 +813,20 @@
   </form>
 </dialog>
 
+<dialog id="list-conversion-picker" class="project-settings-dialog" aria-labelledby="list-conversion-heading">
+  <header><h3 id="list-conversion-heading">Перетворити на секцію</h3><button id="list-conversion-cancel" type="button">Скасувати</button></header>
+  <form class="list-picker-form">
+    <label for="list-conversion-destination">Список-призначення</label>
+    <select id="list-conversion-destination" class="list-picker-select" required aria-describedby="list-conversion-error"></select>
+    <p id="list-conversion-error" class="form-error" role="alert" hidden></p>
+    <button class="primary-action" type="submit">Далі</button>
+  </form>
+</dialog>
 <dialog id="duplicate-task-dialog" class="project-settings-dialog" aria-labelledby="duplicate-task-title">
   <header><h3 id="duplicate-task-title">Дублювати завдання</h3><button id="duplicate-task-cancel" type="button">Скасувати</button></header>
-  <form id="duplicate-task-form">
+  <form id="duplicate-task-form" class="list-picker-form">
     <label for="duplicate-task-list">Список для копії</label>
-    <select id="duplicate-task-list" required></select>
+    <select id="duplicate-task-list" class="list-picker-select" required></select>
     <p id="duplicate-task-error" class="form-error" role="alert" hidden></p>
     <button id="duplicate-task-save" class="primary-action" type="submit">Дублювати</button>
   </form>

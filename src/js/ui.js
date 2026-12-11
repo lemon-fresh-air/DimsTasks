@@ -299,9 +299,11 @@ let taskEditorSession = 0;
 
 const editorSaveConfirm = document.querySelector("#editor-save-confirm");
 
-function confirmEditorSave(question, save, discard) {
+function confirmEditorSave(question, save, discard, { saveLabel = "Зберегти", discardLabel = "Не зберігати" } = {}) {
   if (editorSaveConfirm.open) return;
   editorSaveConfirm.querySelector("h2").textContent = question;
+  editorSaveConfirm.querySelector('[value="save"]').textContent = saveLabel;
+  editorSaveConfirm.querySelector('[value="discard"]').textContent = discardLabel;
   editorSaveConfirm.querySelector("form").onsubmit = event => {
     event.preventDefault();
     editorSaveConfirm.close();

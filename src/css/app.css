@@ -899,8 +899,9 @@ body.task-editor-open { overflow:hidden; }
 .task-actions-menu { position:absolute; top:calc(100% - 4px); right:18px; width:290px; }
 .task-selection-more { position:relative; grid-column:3; grid-row:1; }
 .task-selection-more .task-actions-menu { z-index:25; top:calc(100% + 6px); right:0; }
-#duplicate-task-form { display:grid; gap:12px; }
-#duplicate-task-list { width:100%; min-height:44px; padding:8px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; }
+.conversion-menu { z-index:25; top:54px; right:0; width:min(290px, 100%); }
+.list-picker-form { display:grid; gap:12px; }
+.list-picker-select { width:100%; min-height:44px; padding:8px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--text); font:inherit; }
 .task-actions-menu .task-delete-action { color:var(--danger); }
 .task-actions-menu #task-convert-project .projects-icon::after { content:""; position:absolute; left:3px; top:3px; width:10px; height:10px; background:linear-gradient(currentColor,currentColor) center/10px 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 10px no-repeat; }
 .task-editor-form { width:min(100%,760px); margin:0 auto; padding:12px 20px calc(48px + env(safe-area-inset-bottom)); }
@@ -1321,7 +1322,7 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 .project-settings-dialog > .primary-action { margin-top:18px; width:100%; }
 #project-description-dialog[open] { display:flex; flex-direction:column; gap:8px; inset:var(--project-dialog-top,0px) 0 auto; width:min(100%,640px); max-width:none; height:var(--project-dialog-height,100dvh); max-height:none; margin:0 auto; padding:12px 16px max(12px,env(safe-area-inset-bottom)); border:0; border-radius:0; }
 #project-description-dialog header { flex:none; margin:0; }
-#project-description-dialog .editor-modal-close { padding:0; color:var(--text); font:400 1.75rem/1 system-ui,sans-serif; }
+.project-settings-dialog header .editor-modal-close { padding:0; color:var(--text); font:400 1.75rem/1 system-ui,sans-serif; }
 #project-description-dialog .rich-description-shell { display:flex; flex:1 1 auto; flex-direction:column; min-height:92px; }
 #project-description-dialog .rich-description { flex:1 1 auto; min-height:44px; max-height:none; }
 #project-description-dialog .rich-toolbar,#project-description-dialog > .primary-action { flex:none; }

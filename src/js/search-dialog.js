@@ -401,7 +401,7 @@ globalSearch.dialog.addEventListener("click", async event => {
       const task = tasks.find(item => item.id === id && item.status === "active");
       const date = globalSearch.targetDate;
       if (!task || !date) return;
-      await taskDb.put({ ...task, dueDate: date, updatedAt: new Date().toISOString() });
+      await taskDb.edit({ ...task, dueDate: date, updatedAt: new Date().toISOString() }, task);
       await refresh();
       selectUpcomingDate(date, { animate: false });
       closeGlobalSearch();

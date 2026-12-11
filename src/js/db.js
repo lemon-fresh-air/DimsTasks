@@ -123,7 +123,6 @@ async function transact(storeNames, mode, action) {
       if (op) diagnostics.capture("write.committed", op, { stores: names });
       resolve();
     };
-    tx.onerror = () => { db.close(); reject(tx.error); };
     tx.onabort = () => {
       db.close();
       const error = tx.error || new Error("Транзакцію скасовано");
@@ -141,6 +140,11 @@ function requestResult(request) {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+function placementInventory({ lists, sections }) {
+  return JSON.stringify([lists.map(list => list.id).sort(),
+    sections.map(section => [section.id, section.listId]).sort(([a], [b]) => a.localeCompare(b))]);
 }
 
 const appDb = {
@@ -169,61 +173,53 @@ const appDb = {
       tx.onabort = () => { db.close(); reject(tx.error || new Error("Не вдалося прочитати дані")); };
     });
   },
-  replaceAll: data => transact(STORE_NAMES, "readwrite", (_tx, stores) => {
+  replaceAll: (data, expectedPlacements) => readwriteSnapshot(STORE_NAMES, (current, stores) => {
+    if (expectedPlacements && placementInventory(current) !== expectedPlacements) {
+      throw new Error("Списки або секції змінилися. Скасування більше недоступне");
+    }
     for (const name of STORE_NAMES) {
       stores[name].clear();
       for (const record of data[name] || []) stores[name].put(record);
     }
     if (!(data.lists || []).some(list => list.id === INBOX_LIST_ID)) {
-      const now = new Date().toISOString();
-      stores.lists.put({ id: INBOX_LIST_ID, entityVersion: 1, title: "Інбокс", description: "", kind: "inbox", position: 0, customFields: {}, createdAt: now, updatedAt: now });
+      const now = nowIso();
+      stores.lists.put(createList({ id: INBOX_LIST_ID, title: "Інбокс", kind: "inbox", createdAt: now, updatedAt: now }));
     }
+    return current;
   }),
-  clearUserData: selection => transact(STORE_NAMES, "readwrite", (_tx, stores) => {
-    const now = new Date().toISOString();
-    const taskRequest = stores.tasks.openCursor();
-    taskRequest.onsuccess = () => {
-      const cursor = taskRequest.result;
-      if (!cursor) return;
-      const task = cursor.value;
-      const completed = task.status === "completed" || task.done === true;
-      if ((completed && selection.completed) || (!completed && selection.active)) cursor.delete();
-      else if (selection.lists || selection.projects) cursor.update({ ...task,
-        ...(selection.lists ? { listId: INBOX_LIST_ID, sectionId: null } : {}),
-        ...(selection.projects ? { projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null } : {}),
-        updatedAt: now });
-      cursor.continue();
-    };
+  clearUserData: selection => readwriteSnapshot(STORE_NAMES, (data, stores) => {
+    const now = nowIso();
+    for (const task of data.tasks) {
+      if (isTaskCompleted(task) ? selection.completed : selection.active) stores.tasks.delete(task.id);
+      else if (selection.lists || selection.projects) {
+        stores.tasks.put({ ...task,
+          ...(selection.lists ? { listId: INBOX_LIST_ID, sectionId: null } : {}),
+          ...(selection.projects ? { projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null } : {}),
+          updatedAt: now });
+      }
+    }
     if (selection.lists) {
       stores.sections.clear();
       stores.lists.clear();
-      stores.lists.put({ id: INBOX_LIST_ID, entityVersion: 1, title: "Інбокс", description: "", kind: "inbox", position: 0, customFields: {}, createdAt: now, updatedAt: now });
+      stores.lists.put(createList({ id: INBOX_LIST_ID, title: "Інбокс", kind: "inbox", createdAt: now, updatedAt: now }));
       stores.settings.delete(TASK_DEFAULTS_SETTINGS_ID);
     }
     if (selection.projects) {
       stores.projects.clear();
       stores.settings.delete(PROJECT_OVERVIEW_SECTIONS_ID);
-    }
-    else if (selection.lists) {
-      const projectRequest = stores.projects.openCursor();
-      projectRequest.onsuccess = () => {
-        const cursor = projectRequest.result;
-        if (!cursor) return;
-        cursor.update({ ...cursor.value, lastListId: null, defaultListId: null, defaultListSectionId: null, updatedAt: now });
-        cursor.continue();
-      };
+    } else if (selection.lists) {
+      for (const project of data.projects) {
+        stores.projects.put({ ...project, lastListId: null, defaultListId: null, defaultListSectionId: null, updatedAt: now });
+      }
     }
     if (selection.completed && selection.active && selection.lists && selection.projects && selection.settings) stores.trash.clear();
     if (selection.settings) stores.settings.clear();
     else if (selection.active) {
-      const settingsRequest = stores.settings.openCursor();
-      settingsRequest.onsuccess = () => {
-        const cursor = settingsRequest.result;
-        if (!cursor) return;
-        if (cursor.key === TODAY_LAYOUT_SETTINGS_ID || String(cursor.key).startsWith("day-plan:")) cursor.delete();
-        cursor.continue();
-      };
+      for (const { id } of data.settings) {
+        if (id === TODAY_LAYOUT_SETTINGS_ID || id.startsWith("day-plan:")) stores.settings.delete(id);
+      }
     }
+    return data;
   }),
   mergeAll: async (incoming, merge) => {
     const op = diagnostics.transaction(STORE_NAMES);
@@ -250,7 +246,7 @@ const appDb = {
           }
         };
       }
-      tx.oncomplete = () => { db.close(); diagnostics.capture("write.committed", op, { stores: STORE_NAMES }); resolve(result); };
+      tx.oncomplete = () => { db.close(); diagnostics.capture("write.committed", op, { stores: STORE_NAMES }); resolve({ ...result, previous: local }); };
       tx.onerror = () => { db.close(); reject(tx.error); };
       tx.onabort = () => {
         db.close();
@@ -263,9 +259,67 @@ const appDb = {
   }
 };
 
+const TASK_PLACEMENT_STORES = ["tasks", "lists", "sections"];
+
+function changedFields(before, next) {
+  return Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+    value !== before[key] && JSON.stringify(value) !== JSON.stringify(before[key])));
+}
+
+function validateTaskPlacement(data, { listId, sectionId }) {
+  if (!data.lists.some(list => list.id === listId)) {
+    throw new Error("Список-призначення більше не існує. Виберіть інший список");
+  }
+  if (sectionId && !data.sections.some(section => section.id === sectionId && section.listId === listId)) {
+    throw new Error("Секція-призначення більше не існує. Виберіть іншу секцію");
+  }
+}
+
+function writeTaskEdits(data, store, records, originals, moveIds = []) {
+  const previous = new Map(originals.map(task => [task.id, task]));
+  const current = new Map(data.tasks.map(task => [task.id, task]));
+  const moving = new Set(moveIds);
+  for (const record of records) {
+    const before = previous.get(record.id);
+    const latest = current.get(record.id);
+    if (!before || !latest) throw new Error("Завдання змінилося або його видалено. Відкрийте його знову");
+    const changes = changedFields(before, record);
+    const explicitMove = moving.has(record.id) || taskOrderScope(record) !== taskOrderScope(before);
+    if (explicitMove) {
+      validateTaskPlacement(data, record);
+      Object.assign(changes, { listId: record.listId, sectionId: record.sectionId, position: record.position });
+    } else if (taskOrderScope(latest) !== taskOrderScope(before)) {
+      delete changes.position;
+    }
+    if (!Object.keys(changes).length) continue;
+    const updated = { ...latest, ...changes };
+    if (!updated.dueDate && (Object.hasOwn(changes, "dueDate") || Object.hasOwn(changes, "dueTime"))) updated.dueTime = null;
+    store.put(updated);
+  }
+}
+
 const taskDb = {
   all: () => appDb.all("tasks"),
   put: task => appDb.put("tasks", task),
+  addDuplicate: (task, sourceId) => readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores) => {
+    validateTaskPlacement(data, task);
+    const source = data.tasks.find(record => record.id === sourceId);
+    if (!source) throw new Error("Вихідне завдання більше не існує");
+    stores.tasks.add({ ...task, savedSteps: source.savedSteps || [], savedProjectLayout: source.savedProjectLayout || null });
+  }),
+  edit: (task, before) => taskDb.editMany([task], [before]),
+  editMany: (records, originals, moveIds) => readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores) =>
+    writeTaskEdits(data, stores.tasks, records, originals, moveIds)),
+  moveToFront: (records, originals) => readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores) => {
+    const movedIds = new Set(records.map(task => task.id));
+    const scope = taskOrderScope(records[0]);
+    const shifted = data.tasks.filter(task => !movedIds.has(task.id) && taskOrderScope(task) === scope);
+    writeTaskEdits(data, stores.tasks, records, originals, movedIds);
+    for (const task of shifted) {
+      const position = (Number.isFinite(task.position) ? task.position : 0) + records.length;
+      stores.tasks.put({ ...task, position, updatedAt: records[0].updatedAt });
+    }
+  }),
   delete: id => taskDb.deleteMany([id]),
   putMany: tasks => transact("tasks", "readwrite", (_tx, stores) => {
     for (const task of tasks) stores.tasks.put(task);
@@ -306,26 +360,17 @@ const taskDb = {
       };
     };
   }),
-  insertBlock: (prepare, date = null) => transact(date ? ["tasks", "settings"] : "tasks", "readwrite", (tx, stores) => {
-    const tasks = stores.tasks.getAll();
-    const plan = date ? stores.settings.get(dayPlanId(date)) : null;
-    const write = () => {
-      try {
-        const previous = plan?.result || null;
-        const changes = prepare(tasks.result, previous);
-        if (changes.layout) {
-          const now = new Date().toISOString();
-          stores.settings.put({ id: dayPlanId(date), entityVersion: 1, date,
-            groups: changes.layout.groups, items: changes.layout.items, createdAt: previous?.createdAt || now, updatedAt: now });
-        }
-        for (const task of changes.tasks) stores.tasks.put(task);
-      } catch (error) {
-        diagnostics.error(diagnostics.context(), error);
-        tx.abort();
-      }
-    };
-    if (plan) plan.onsuccess = write;
-    else tasks.onsuccess = write;
+  insertBlock: (prepare, date = null) => readwriteSnapshot(date ? [...TASK_PLACEMENT_STORES, "settings"] : TASK_PLACEMENT_STORES, (data, stores) => {
+    const previous = date ? data.settings.find(record => record.id === dayPlanId(date)) || null : null;
+    const changes = prepare(data.tasks, previous);
+    const ids = new Set(data.tasks.map(task => task.id));
+    for (const task of changes.tasks) if (!ids.has(task.id)) validateTaskPlacement(data, task);
+    if (changes.layout) {
+      const now = new Date().toISOString();
+      stores.settings.put({ id: dayPlanId(date), entityVersion: 1, date,
+        groups: changes.layout.groups, items: changes.layout.items, createdAt: previous?.createdAt || now, updatedAt: now });
+    }
+    for (const task of changes.tasks) stores.tasks.put(task);
   }),
   restoreDetached: (originals, expected, projectId) => transact(["tasks", "projects"], "readwrite", (tx, stores) => {
     const request = stores.tasks.getAll();
@@ -333,7 +378,7 @@ const taskDb = {
       const current = new Map(request.result.map(task => [task.id, task]));
       if (expected.some(task => current.get(task.id)?.updatedAt !== task.updatedAt
         || current.get(task.id)?.projectId !== task.projectId
-        || current.get(task.id)?.listId !== task.listId)) { tx.abort(); return; }
+        || taskOrderScope(current.get(task.id)) !== taskOrderScope(task))) { tx.abort(); return; }
       const projectRequest = stores.projects.get(projectId);
       projectRequest.onsuccess = () => {
         if (!projectRequest.result) { tx.abort(); return; }
@@ -348,12 +393,23 @@ const taskDb = {
   })
 };
 
+function writeExistingRecords(current, store, records, originals, message) {
+  const latest = new Map(current.map(record => [record.id, record]));
+  const before = new Map(originals.map(record => [record.id, record]));
+  for (const record of records) {
+    if (!latest.has(record.id) || !before.has(record.id)) throw new Error(message);
+    store.put({ ...latest.get(record.id), ...changedFields(before.get(record.id), record) });
+  }
+}
+
 const listDb = {
   all: () => appDb.all("lists"),
   put: list => appDb.put("lists", list),
   putMany: lists => transact("lists", "readwrite", (_tx, stores) => {
     for (const list of lists) stores.lists.put(list);
   }),
+  editMany: (records, originals) => readwriteSnapshot(["lists"], (data, stores) =>
+    writeExistingRecords(data.lists, stores.lists, records, originals, "Список більше не існує")),
   deleteAndMoveTasksToInbox: (listId, updatedAt) => transact(["lists", "sections", "tasks"], "readwrite", (_tx, stores) => {
     const taskRequest = stores.tasks.index("by-list").openCursor(IDBKeyRange.only(listId));
     taskRequest.onsuccess = () => {
@@ -373,42 +429,136 @@ const listDb = {
       cursor.continue();
     };
   }),
-  deleteManyAndMoveTasksToInbox: (listIds, updatedAt) => transact(["lists", "sections", "tasks"], "readwrite", (_tx, stores) => {
-    for (const listId of listIds) {
-      stores.lists.delete(listId);
-      const taskRequest = stores.tasks.index("by-list").openCursor(IDBKeyRange.only(listId));
-      taskRequest.onsuccess = () => {
-        const cursor = taskRequest.result;
-        if (!cursor) return;
-        cursor.update({ ...cursor.value, listId: INBOX_LIST_ID, sectionId: null, updatedAt });
-        cursor.continue();
-      };
-      const sectionRequest = stores.sections.index("by-list").openKeyCursor(IDBKeyRange.only(listId));
-      sectionRequest.onsuccess = () => {
-        const cursor = sectionRequest.result;
-        if (!cursor) return;
-        stores.sections.delete(cursor.primaryKey);
-        cursor.continue();
-      };
+  deleteManyAndMoveTasksToInbox: (listIds, updatedAt) =>
+    readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores) => {
+      const ids = new Set(listIds);
+      const lists = data.lists.filter(list => ids.has(list.id));
+      if (lists.length !== ids.size) throw new Error("Один зі списків більше не існує");
+      const sections = data.sections.filter(section => ids.has(section.listId));
+      const tasks = data.tasks.filter(task => ids.has(task.listId));
+      for (const list of lists) stores.lists.delete(list.id);
+      for (const section of sections) stores.sections.delete(section.id);
+      for (const task of tasks) stores.tasks.put({ ...task, listId: INBOX_LIST_ID, sectionId: null, updatedAt });
+      return { lists, sections, tasks, updatedAt };
+    }),
+  restoreDeleted: snapshot => readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores) => {
+    if (snapshot.lists.some(list => data.lists.some(current => current.id === list.id || listTitleTaken([current], list.title)))) {
+      throw new Error("Списки змінилися. Скасування більше недоступне");
     }
-  }),
-  restoreDeleted: ({ lists, sections, tasks }) => transact(["lists", "sections", "tasks"], "readwrite", (_tx, stores) => {
-    for (const list of lists) stores.lists.put(list);
-    for (const section of sections) stores.sections.put(section);
-    for (const task of tasks) stores.tasks.put(task);
+    for (const list of snapshot.lists) stores.lists.add(list);
+    for (const section of snapshot.sections) stores.sections.add(section);
+    const originalTasks = new Map(snapshot.tasks.map(task => [task.id, task]));
+    for (const latest of data.tasks) {
+      const before = originalTasks.get(latest.id);
+      if (before && latest.listId === INBOX_LIST_ID && latest.sectionId == null && latest.updatedAt === snapshot.updatedAt) {
+        stores.tasks.put({ ...latest, listId: before.listId, sectionId: before.sectionId, position: before.position, updatedAt: nowIso() });
+      }
+    }
   })
 };
 
+function convertListPlacement(request) {
+  return readwriteSnapshot(STORE_NAMES, (data, stores) => {
+    const { listId, sectionId, destinationId } = request;
+    if (!sectionId && !destinationId) throw new Error("Виберіть список-призначення");
+    const confirmation = listConversionConfirmation(data.lists, data.sections, data.tasks, request);
+    if (!request.confirmation) throw new Error("Відкрийте підтвердження перетворення знову");
+    if (JSON.stringify(confirmation.titles) !== JSON.stringify(request.confirmation.titles)) {
+      throw new Error("Назва секції або списку змінилася. Відкрийте перетворення знову");
+    }
+    if (JSON.stringify(confirmation.taskIds) !== JSON.stringify(request.confirmation.taskIds)) {
+      throw new Error("Набір завдань для перенесення змінився. Відкрийте перетворення знову");
+    }
+    const source = confirmation.source;
+    const updatedAt = nowIso();
+    const content = { title: source.title, description: source.description, customFields: source.customFields || {}, updatedAt };
+    let result;
+    if (sectionId) {
+      const position = Math.max(-1, ...data.lists.filter(list => list.kind === "regular")
+        .map(list => Number.isFinite(list.position) ? list.position : -1)) + 1;
+      const list = createList({ ...content, position });
+      stores.lists.add(list);
+      stores.sections.delete(sectionId);
+      result = { listId: list.id, sectionId: null };
+    } else {
+      const position = Math.max(-1, ...listSectionOrder(data.sections, destinationId).map(section => section.position)) + 1;
+      const section = createSection({ ...content, listId: destinationId, position });
+      stores.sections.add(section);
+      stores.lists.delete(listId);
+      result = { listId: destinationId, sectionId: section.id };
+    }
+
+    const matches = record => matchesListConversion(record, request);
+    const moved = data.tasks.filter(matches).sort(compareTasks);
+    const positions = new Map(moved.map((task, position) => [task.id, position]));
+    const relocateTask = task => {
+      const savedSteps = (task.savedSteps || []).map(step => matches(step) ? { ...step, ...result } : step);
+      const changed = savedSteps.some((step, index) => step !== task.savedSteps[index]);
+      return matches(task) || changed ? { ...task, ...(changed && { savedSteps }),
+        ...(matches(task) && result), updatedAt } : task;
+    };
+    const relocateProject = project => {
+      const fixed = matches({ listId: project.defaultListId, sectionId: project.defaultListSectionId });
+      const last = !sectionId && project.lastListId === listId;
+      return fixed || last ? { ...project, updatedAt,
+        ...(fixed && { defaultListId: result.listId, defaultListSectionId: result.sectionId }),
+        ...(last && { lastListId: result.listId }) } : project;
+    };
+    for (const task of data.tasks) {
+      const updated = relocateTask(task);
+      if (updated !== task) stores.tasks.put(positions.has(task.id)
+        ? { ...updated, position: positions.get(task.id) } : updated);
+    }
+    for (const project of data.projects) {
+      const updated = relocateProject(project);
+      if (updated !== project) stores.projects.put(updated);
+    }
+    for (const entry of data.trash) {
+      const entity = entry.type === "project" ? relocateProject(entry.entity) : relocateTask(entry.entity);
+      const steps = entry.steps.map(relocateTask);
+      if (entity !== entry.entity || steps.some((step, index) => step !== entry.steps[index])) {
+        stores.trash.put({ ...entry, entity, steps });
+      }
+    }
+    const defaults = data.settings.find(record => record.id === TASK_DEFAULTS_SETTINGS_ID);
+    if (!sectionId && defaults?.todayListId === listId) {
+      stores.settings.put({ ...defaults, todayListId: result.listId, updatedAt });
+    }
+    return result;
+  });
+}
+
 const sectionDb = {
-  applyChanges: ({ sections = [], tasks = [], deletedSectionIds = [], deletedTaskIds = [] }) => {
-    const update = stores => {
-      for (const section of sections) stores.sections.put(section);
-      for (const task of tasks) stores.tasks.put(task);
-      for (const id of deletedSectionIds) stores.sections.delete(id);
+  applyChanges: ({ sections = [], tasks = [], deletedSectionIds = [], deletedTaskIds = [] }, originals) => {
+    const update = (stores, _tx, data) => {
+      if (!originals) {
+        for (const section of sections) stores.sections.put(section);
+        for (const task of tasks) stores.tasks.put(task);
+        return;
+      }
+      const removed = new Set(deletedSectionIds);
+      const memberIds = records => records.filter(task => removed.has(task.sectionId)).map(task => task.id).sort();
+      if (deletedSectionIds.some(id => !data.sections.some(section => section.id === id))
+        || JSON.stringify(memberIds(data.tasks)) !== JSON.stringify(memberIds(originals.tasks))) {
+        throw new Error("Секції або їхні завдання змінилися. Відкрийте дію знову");
+      }
+      const existing = new Set(originals.sections.map(section => section.id));
+      const added = sections.filter(section => !existing.has(section.id));
+      for (const section of added) {
+        validateTaskPlacement(data, section);
+        validListSectionTitle(data.sections, section.listId, section.title);
+        stores.sections.add(section);
+      }
+      writeExistingRecords(data.sections, stores.sections, sections.filter(section => existing.has(section.id)),
+        originals.sections, "Секція більше не існує");
+      writeTaskEdits({ ...data, sections: [...data.sections, ...added] }, stores.tasks, tasks, originals.tasks);
+      for (const id of removed) stores.sections.delete(id);
     };
     return deletedTaskIds.length ? moveToTrash({ taskIds: deletedTaskIds, update })
-      : transact(["sections", "tasks"], "readwrite", (_tx, stores) => update(stores));
+      : readwriteSnapshot(TASK_PLACEMENT_STORES, (data, stores, tx) => update(stores, tx, data));
   },
+  editMany: (records, originals) => readwriteSnapshot(["sections"], (data, stores) =>
+    writeExistingRecords(data.sections, stores.sections, records, originals, "Секція більше не існує")),
   all: () => appDb.all("sections"),
   put: section => appDb.put("sections", section),
   putMany: sections => transact("sections", "readwrite", (_tx, stores) => {
@@ -428,51 +578,69 @@ const sectionDb = {
 const projectDb = {
   all: () => appDb.all("projects"),
   put: project => appDb.put("projects", project),
-  putWithTasks: (project, changed, deletedTaskIds = []) => {
-    const update = stores => {
-      stores.projects.put(project);
-      for (const task of changed) stores.tasks.put(task);
+  edit: (project, before) => readwriteSnapshot(["projects", "lists", "sections"], (data, stores) => {
+    const changes = changedFields(before, project);
+    if (Object.hasOwn(changes, "lastListId") && project.lastListId) {
+      validateTaskPlacement(data, { listId: project.lastListId });
+    }
+    if ((Object.hasOwn(changes, "defaultListId") || Object.hasOwn(changes, "defaultListSectionId")) && project.defaultListId) {
+      validateTaskPlacement(data, { listId: project.defaultListId, sectionId: project.defaultListSectionId });
+      Object.assign(changes, { defaultListId: project.defaultListId, defaultListSectionId: project.defaultListSectionId });
+    }
+    const latest = data.projects.find(record => record.id === project.id);
+    if (!latest) throw new Error("Проєкт більше не існує");
+    stores.projects.put({ ...latest, ...changes });
+  }),
+  editMany: (records, originals) => readwriteSnapshot(["projects"], (data, stores) =>
+    writeExistingRecords(data.projects, stores.projects, records, originals, "Проєкт більше не існує")),
+  putWithTasks: (project, changed, deletedTaskIds = [], originalProject, originalTasks) => {
+    const update = (stores, _tx, data) => {
+      if (!originalProject) {
+        stores.projects.add(project);
+        for (const task of changed) {
+          validateTaskPlacement(data, task);
+          stores.tasks.add(task);
+        }
+        return;
+      }
+      writeExistingRecords(data.projects, stores.projects, [project], [originalProject], "Проєкт більше не існує");
+      writeTaskEdits(data, stores.tasks, changed, originalTasks);
     };
     return deletedTaskIds.length ? moveToTrash({ taskIds: deletedTaskIds, update })
-      : transact(["projects", "tasks"], "readwrite", (_tx, stores) => update(stores));
+      : readwriteSnapshot(["projects", ...TASK_PLACEMENT_STORES], (data, stores, tx) => update(stores, tx, data));
   },
-  createFromSteps: (sourceProjectId, project, steps) => transact(["projects", "tasks"], "readwrite", (tx, stores) => {
-    const sourceRequest = stores.projects.get(sourceProjectId);
-    sourceRequest.onsuccess = () => {
-      if (!sourceRequest.result || sourceRequest.result.status !== "active") { tx.abort(); return; }
-      let remaining = steps.length;
-      if (!remaining) { tx.abort(); return; }
-      for (const step of steps) {
-        const request = stores.tasks.get(step.id);
-        request.onsuccess = () => {
-          if (!request.result || request.result.projectId !== sourceProjectId) { tx.abort(); return; }
-          if (--remaining === 0) {
-            stores.projects.add(project);
-            for (const moved of steps) stores.tasks.put(moved);
-          }
-        };
+  createFromSteps: (sourceProjectId, project, steps, originals) =>
+    readwriteSnapshot(["projects", ...TASK_PLACEMENT_STORES], (data, stores) => {
+      if (!data.projects.some(record => record.id === sourceProjectId && record.status === "active")
+        || !steps.length || steps.some(step => !data.tasks.some(task => task.id === step.id && task.projectId === sourceProjectId))) {
+        throw new Error("Вибрані кроки вже змінилися");
       }
-    };
-  }),
-  convertToTask: (projectId, task, updates, deletedIds, trashSteps) => {
-    const convert = stores => {
-      stores.tasks.add(task);
-      for (const updated of updates) stores.tasks.put(updated);
-      stores.projects.delete(projectId);
-    };
-    if (trashSteps) return moveToTrash({ taskIds: deletedIds, update: (stores, _tx, data) => {
-      if (!data.projects.some(project => project.id === projectId && project.status === "active")) {
+      stores.projects.add(project);
+      writeTaskEdits(data, stores.tasks, steps, originals);
+    }),
+  convertToTask: async (project, choice, updatedAt) => {
+    const convert = (stores, data) => {
+      if (!data.projects.some(current => current.id === project.id && current.status === "active")) {
         throw new Error("Проєкт уже змінено");
       }
-      convert(stores);
-    } });
-    return transact(["projects", "tasks"], "readwrite", (tx, stores) => {
-      const request = stores.projects.get(projectId);
-      request.onsuccess = () => {
-        if (!request.result || request.result.status !== "active") { tx.abort(); return; }
-        convert(stores);
-        for (const id of deletedIds) stores.tasks.delete(id);
-      };
+      const plan = projectToTaskChanges(project, data.tasks, choice, updatedAt);
+      stores.tasks.add(plan.task);
+      for (const updated of plan.updates) stores.tasks.put(updated);
+      stores.projects.delete(project.id);
+      return plan;
+    };
+    if (choice === "delete") {
+      let plan;
+      await moveToTrash({
+        taskIds: records => records.filter(task => task.projectId === project.id).map(task => task.id),
+        update: (stores, _tx, data) => { plan = convert(stores, data); }
+      });
+      return plan;
+    }
+    return readwriteSnapshot(["projects", "tasks"], (data, stores) => {
+      const plan = convert(stores, data);
+      for (const id of plan.deletedIds) stores.tasks.delete(id);
+      return plan;
     });
   },
   convertTask: (taskId, project) => transact(["projects", "tasks", "lists", "sections"], "readwrite", (tx, stores) => {
@@ -495,29 +663,29 @@ const projectDb = {
       };
     };
   }),
-  convertStep: (taskId, sourceProjectId, project) => transact(["projects", "tasks"], "readwrite", (tx, stores) => {
-    const request = stores.tasks.get(taskId);
-    request.onsuccess = () => {
-      const step = request.result;
-      if (!step || step.status !== "active" || step.projectId !== sourceProjectId) { tx.abort(); return; }
-      const sourceRequest = stores.projects.get(sourceProjectId);
-      sourceRequest.onsuccess = () => {
-        if (!sourceRequest.result) { tx.abort(); return; }
-        stores.projects.add(project);
-        stores.tasks.delete(taskId);
-      };
-    };
+  convertStep: (taskId, sourceProjectId, project, edits) => readwriteSnapshot(["projects", "tasks"], (data, stores) => {
+    const step = data.tasks.find(task => task.id === taskId);
+    if (!step || step.status !== "active" || step.projectId !== sourceProjectId
+      || !data.projects.some(record => record.id === sourceProjectId)) {
+      throw new Error("Крок проєкту вже змінився");
+    }
+    stores.projects.add(project);
+    stores.tasks.delete(taskId);
+    return { ...step, ...edits };
   }),
-  undoConvertedStep: (project, step) => transact(["projects", "tasks"], "readwrite", (tx, stores) => {
+  undoConvertedStep: (project, step) => transact(["projects", ...TASK_PLACEMENT_STORES], "readwrite", (tx, stores) => {
     const projectRequest = stores.projects.get(project.id);
     projectRequest.onsuccess = () => {
       if (!projectRequest.result || projectRequest.result.updatedAt !== project.updatedAt) { tx.abort(); return; }
       const sourceRequest = stores.projects.get(step.projectId);
       sourceRequest.onsuccess = () => {
         if (!sourceRequest.result) { tx.abort(); return; }
+        const listRequest = stores.lists.get(step.listId);
+        const sectionRequest = step.sectionId ? stores.sections.get(step.sectionId) : null;
         const tasksRequest = stores.tasks.getAll();
         tasksRequest.onsuccess = () => {
-          if (tasksRequest.result.some(task => task.id === step.id || task.projectId === project.id)) { tx.abort(); return; }
+          if (!listRequest.result || (sectionRequest && sectionRequest.result?.listId !== step.listId)
+            || tasksRequest.result.some(task => task.id === step.id || task.projectId === project.id)) { tx.abort(); return; }
           stores.projects.delete(project.id);
           stores.tasks.add(step);
         };
@@ -529,7 +697,12 @@ const projectDb = {
   }),
   completeManyWithTasks: (projectUpdates, updatedAt, completeTasks) => transact(["projects", "tasks"], "readwrite", (_tx, stores) => {
     const ids = new Set(projectUpdates.map(project => project.id));
-    for (const project of projectUpdates) stores.projects.put(project);
+    for (const id of ids) {
+      const project = stores.projects.get(id);
+      project.onsuccess = () => {
+        if (project.result) stores.projects.put({ ...project.result, status: "completed", completedAt: updatedAt, updatedAt });
+      };
+    }
     const request = stores.tasks.openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
@@ -637,31 +810,28 @@ const settingsDb = {
       };
     };
   }),
-  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = []) => {
+  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = [], originals = []) => {
     const removed = taskChanges.filter(change => change.remove).map(change => change.id);
-    const update = (stores, tx) => {
+    const edits = taskChanges.filter(change => !change.remove);
+    const update = (stores, _tx, data) => {
       if (localDateValue() !== currentLocalDate) throw new Error("Настала нова доба");
       if (layout && (layout.date !== date || !isValidDayPlanShape({ ...layout, id: dayPlanId(date) }))) {
         throw new Error("Денне компонування більше не актуальне");
       }
       const key = dayPlanId(date);
-      const request = stores.settings.get(key);
-      request.onsuccess = () => {
-        const current = request.result || null;
-        const shape = value => value ? JSON.stringify({ date: value.date, groups: value.groups, items: value.items }) : null;
-        if (localDateValue() !== currentLocalDate || shape(current) !== shape(expected)) { tx.abort(); return; }
-        if (layout) {
-          const now = new Date().toISOString();
-          stores.settings.put({ id: key, entityVersion: 1, date,
-            groups: layout.groups, items: layout.items, createdAt: current?.createdAt || now, updatedAt: now });
-        } else if (current) stores.settings.delete(key);
-        for (const change of taskChanges) {
-          if (!change.remove) stores.tasks.put(change);
-        }
-      };
+      const current = data.settings.find(record => record.id === key) || null;
+      const shape = value => value ? JSON.stringify({ date: value.date, groups: value.groups, items: value.items }) : null;
+      if (shape(current) !== shape(expected)) throw new Error("Денне компонування змінилося");
+      if (layout) {
+        const now = new Date().toISOString();
+        stores.settings.put({ id: key, entityVersion: 1, date,
+          groups: layout.groups, items: layout.items, createdAt: current?.createdAt || now, updatedAt: now });
+      } else if (current) stores.settings.delete(key);
+      if (edits.length) writeTaskEdits(data, stores.tasks, edits, originals);
     };
     return removed.length ? moveToTrash({ taskIds: removed, update })
-      : transact(["settings", "tasks"], "readwrite", (tx, stores) => update(stores, tx));
+      : readwriteSnapshot(edits.length ? [...TASK_PLACEMENT_STORES, "settings"] : ["settings"],
+        (data, stores, tx) => update(stores, tx, data));
   },
   saveTodayLayout: (layout, date) => transact("settings", "readwrite", (tx, stores) => {
     if (localDateValue() !== currentLocalDate) throw new Error("Настала нова доба");
@@ -703,19 +873,13 @@ const settingsDb = {
     const settings = await appDb.get("settings", TASK_DEFAULTS_SETTINGS_ID);
     return typeof settings?.todayListId === "string" ? settings.todayListId : null;
   },
-  setTodayListId: async listId => {
-    const diagnosticOp = typeof diagnostics === "undefined" ? null : diagnostics.context();
-    const current = await appDb.get("settings", TASK_DEFAULTS_SETTINGS_ID);
-    const put = diagnosticOp ? diagnostics.bind(diagnosticOp, appDb.put) : appDb.put;
-    const now = new Date().toISOString();
-    await put("settings", {
-      id: TASK_DEFAULTS_SETTINGS_ID,
-      entityVersion: 1,
-      todayListId: typeof listId === "string" ? listId : INBOX_LIST_ID,
-      createdAt: current?.createdAt || now,
-      updatedAt: now
-    });
-  },
+  setTodayListId: listId => readwriteSnapshot(["lists", "settings"], (data, stores) => {
+    validateTaskPlacement(data, { listId });
+    const current = data.settings.find(record => record.id === TASK_DEFAULTS_SETTINGS_ID);
+    const now = nowIso();
+    stores.settings.put({ ...current, id: TASK_DEFAULTS_SETTINGS_ID, entityVersion: 1,
+      todayListId: listId, createdAt: current?.createdAt || now, updatedAt: now });
+  }),
   returnOverdueToInbox: async () => {
     const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
     return settings?.returnOverdueToInbox === true;
@@ -795,7 +959,7 @@ const settingsDb = {
 };
 
 
-async function trashTransaction(names, action, readNames = names) {
+async function readwriteSnapshot(names, action, readNames = names) {
   let result, failure;
   try {
     await transact(names, "readwrite", (tx, stores) => {
@@ -816,9 +980,9 @@ async function trashTransaction(names, action, readNames = names) {
 }
 
 function moveToTrash({ taskIds = [], projectIds = [], detachTasks = false, deletedAt = nowIso(), update }) {
-  const selectedTasks = new Set(taskIds);
   const selectedProjects = new Set(projectIds);
-  return trashTransaction(STORE_NAMES, (data, stores, tx) => {
+  return readwriteSnapshot(STORE_NAMES, (data, stores, tx) => {
+    const selectedTasks = new Set(typeof taskIds === "function" ? taskIds(data.tasks) : taskIds);
     const deletedProjects = data.projects.filter(project => selectedProjects.has(project.id));
     const projectIds = new Set(deletedProjects.map(project => project.id));
     const deletedTasks = data.tasks.filter(task => selectedTasks.has(task.id) || !detachTasks && projectIds.has(task.projectId));
@@ -868,7 +1032,7 @@ function moveToTrash({ taskIds = [], projectIds = [], detachTasks = false, delet
       stores.settings.put({ ...overview, sections, updatedAt: deletedAt });
     }
     return entries.map(entry => entry.id);
-  }, ["tasks", "projects", "settings", "lists"]);
+  }, ["tasks", "projects", "settings", "lists", "sections"]);
 }
 
 function restoreTrashPlacements(entries, data, stores, restoredTasks, projects, { toGroup, recreateGroups }) {
@@ -921,14 +1085,14 @@ function restoreTrashPlacements(entries, data, stores, restoredTasks, projects, 
 
 const trashDb = {
   restore: (ids, { standalone = false, toGroup = true, recreateGroups = false } = {}) =>
-    trashTransaction(STORE_NAMES, (data, stores) => {
+    readwriteSnapshot(STORE_NAMES, (data, stores) => {
       const { entries, restoredProjects, restoredTasks, projects } = planTrashRestore(data, ids, { standalone });
       for (const project of restoredProjects) stores.projects.add(project);
       for (const task of restoredTasks) stores.tasks.add(task);
       restoreTrashPlacements(entries, data, stores, restoredTasks, projects, { toGroup, recreateGroups });
       for (const entry of entries) stores.trash.delete(entry.id);
     }),
-  inspect: () => trashTransaction(["settings", "trash"], (data, stores) => {
+  inspect: () => readwriteSnapshot(["settings", "trash"], (data, stores) => {
     const days = trashRetention(data.settings);
     const now = Date.now();
     const entries = data.trash.filter(entry => {
@@ -941,7 +1105,7 @@ const trashDb = {
   remove: ids => transact("trash", "readwrite", (_tx, stores) => {
     for (const id of ids) stores.trash.delete(id);
   }),
-  setRetention: (days, confirmedIds = []) => trashTransaction(["settings", "trash"], (data, stores) => {
+  setRetention: (days, confirmedIds = []) => readwriteSnapshot(["settings", "trash"], (data, stores) => {
     if (!TRASH_RETENTION_DAYS.includes(days)) throw new Error("Некоректний строк зберігання");
     const now = Date.now();
     const previous = trashRetention(data.settings);

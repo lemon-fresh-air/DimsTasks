@@ -140,7 +140,7 @@ async function rememberProjectList(projectId, listId, parentOp) {
   const updated = createProject({ ...project, lastListId: listId, updatedAt: new Date().toISOString() });
   projects = projects.map(item => item.id === updated.id ? updated : item);
   try {
-    await diagnostics.bind(diagnosticOp, projectDb.put)(updated);
+    await diagnostics.bind(diagnosticOp, projectDb.edit)(updated, project);
   } catch (_error) {
     diagnostics.error(diagnosticOp, _error);
     toast("Не вдалося запам’ятати список проєкту");
@@ -538,7 +538,7 @@ async function reopenProjectTask(task) {
   const diagnosticOp = diagnostics.start("project.reopen_step", { task: task.id });
   const updatedAt = new Date().toISOString();
   const updated = { ...task, status: "active", completedAt: null, updatedAt };
-  await diagnostics.bind(diagnosticOp, taskDb.put)(updated);
+  await diagnostics.bind(diagnosticOp, taskDb.edit)(updated, task);
   tasks = tasks.map(item => item.id === updated.id ? updated : item);
   if (projectSteps(activeProjectId).filter(item => !isTaskCompleted(item)).length > 3) {
     projectEls.steps.classList.add("is-expanded");
@@ -690,7 +690,7 @@ async function resolveProjectOverdue(deleteTasks) {
     if (deleteTasks) trashIds = await diagnostics.bind(diagnosticOp, taskDb.deleteMany)(affected.map(task => task.id));
     else {
       const updatedAt = new Date().toISOString();
-      await diagnostics.bind(diagnosticOp, taskDb.putMany)(affected.map(task => ({ ...task, dueDate: null, dueTime: null, updatedAt })));
+      await diagnostics.bind(diagnosticOp, taskDb.editMany)(affected.map(task => ({ ...task, dueDate: null, dueTime: null, updatedAt })), affected);
     }
     selectedTaskIds = new Set([...selectedTaskIds].filter(id => !affected.some(task => task.id === id)));
     await refresh();
@@ -704,10 +704,10 @@ async function resolveProjectOverdue(deleteTasks) {
           else {
             const current = await taskDb.all();
             const dates = new Map(affected.map(task => [task.id, task]));
-            await diagnostics.bind(diagnosticOp, taskDb.putMany)(current.filter(task => dates.has(task.id)).map(task => ({
+            await diagnostics.bind(diagnosticOp, taskDb.editMany)(current.filter(task => dates.has(task.id)).map(task => ({
               ...task, dueDate: dates.get(task.id).dueDate, dueTime: dates.get(task.id).dueTime,
               updatedAt: new Date().toISOString()
-            })));
+            })), current);
           }
           await refresh();
           toast("Дію скасовано");
@@ -803,7 +803,7 @@ async function saveAttachedTasks() {
   const changed = selected.map((task, index) => ({ ...task, projectId: project.id, projectSectionId: attachTargetSectionId, projectPosition: index, updatedAt: now }));
   projectEls.attachSave.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)([...changed, ...bumped]);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)([...changed, ...bumped], tasks);
     const replacements = new Map([...changed, ...bumped].map(task => [task.id, task]));
     tasks = tasks.map(task => replacements.get(task.id) || task);
     closeAttachDialog();
@@ -867,7 +867,7 @@ async function changeProjectSections(transform) {
     const current = projects.find(item => item.id === activeProjectId);
     if (!current) return false;
     const plan = transform(current);
-    await diagnostics.bind(diagnosticOp, projectDb.putWithTasks)(plan.project, plan.tasks || [], plan.deletedTaskIds || []);
+    await diagnostics.bind(diagnosticOp, projectDb.putWithTasks)(plan.project, plan.tasks || [], plan.deletedTaskIds || [], current, tasks);
     const replacements = new Map((plan.tasks || []).map(task => [task.id, task]));
     const deleted = new Set(plan.deletedTaskIds || []);
     tasks = tasks.filter(task => !deleted.has(task.id)).map(task => replacements.get(task.id) || task);
@@ -1125,7 +1125,7 @@ async function saveProjectFields({ closeAfter = false } = {}) {
     showCountdown: projectEls.showCountdown.checked, defaultListId, defaultListSectionId, updatedAt: new Date().toISOString() });
   projectEls.saveStatus.textContent = "Збереження…";
   try {
-    await diagnostics.bind(diagnosticOp, projectDb.put)(updated);
+    await diagnostics.bind(diagnosticOp, projectDb.edit)(updated, project);
     projects = projects.map(item => item.id === updated.id ? updated : item);
     projectEls.heading.textContent = updated.title;
     projectEls.saveStatus.textContent = "Збережено";
@@ -1191,7 +1191,7 @@ async function toggleProjectStatus() {
   }
   const now = new Date().toISOString();
   const updated = { ...project, status: "active", completedAt: null, updatedAt: now };
-  await projectDb.put(updated);
+  await projectDb.edit(updated, project);
   projects = projects.map(item => item.id === updated.id ? updated : item);
   renderOpenProject();
   renderProjects();
@@ -1261,16 +1261,13 @@ async function convertOpenProjectToTask() {
     dueDate: projectEls.dueDate.value || null,
     dueTime: projectEls.dueDate.value && projectEls.dueTime.value ? projectEls.dueTime.value : null };
   const choice = projectEls.convertDialog.querySelector('input[name="project-convert-choice"]:checked').value;
-  let plan;
-  try { plan = projectToTaskChanges(editedProject, tasks, choice, new Date().toISOString()); }
-  catch (error) { diagnostics.error(diagnosticOp, error); toast(error.message); return; }
   mobileNavApplying = true;
   clearTimeout(mobileNavTimer);
   closeProjectConvertDialog();
   projectEls.convertTask.disabled = true;
   let converted = false;
   try {
-    await diagnostics.bind(diagnosticOp, projectDb.convertToTask)(project.id, plan.task, plan.updates, plan.deletedIds, choice === "delete");
+    const plan = await diagnostics.bind(diagnosticOp, projectDb.convertToTask)(editedProject, choice, nowIso());
     const replacements = new Map(plan.updates.map(task => [task.id, task]));
     const deleted = new Set(plan.deletedIds);
     tasks = [...tasks.filter(task => !deleted.has(task.id)).map(task => replacements.get(task.id) || task), plan.task].sort(compareTasks);
@@ -1332,7 +1329,7 @@ async function detachSelectedProjectSteps() {
   const updatedAt = new Date().toISOString();
   const changed = selected.map(task => ({ ...task, projectId: null, projectSectionId: null, showOutsideProject: false, projectPosition: null, updatedAt }));
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, tasks);
     const replacements = new Map(changed.map(task => [task.id, task]));
     tasks = tasks.map(task => replacements.get(task.id) || task);
     selectedTaskIds.clear();
@@ -1382,7 +1379,7 @@ async function createProjectFromSelectedSteps() {
       const ordered = destination.addNewTasksFirst === true ? [...selected, ...current] : [...current, ...selected];
       const now = new Date().toISOString();
       const changed = ordered.map((task, index) => ({ ...task, projectId: destination.id, projectSectionId: selectedIds.has(task.id) ? null : task.projectSectionId, projectPosition: index, updatedAt: now }));
-      await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+      await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, tasks);
       const replacements = new Map(changed.map(task => [task.id, task]));
       tasks = tasks.map(task => replacements.get(task.id) || task);
       selectedTaskIds = new Set();
@@ -1394,7 +1391,7 @@ async function createProjectFromSelectedSteps() {
       return;
     }
     const plan = projectFromSelectedSteps(title, activeProjectId, selectedIds, tasks, projects);
-    await diagnostics.bind(diagnosticOp, projectDb.createFromSteps)(activeProjectId, plan.project, plan.steps);
+    await diagnostics.bind(diagnosticOp, projectDb.createFromSteps)(activeProjectId, plan.project, plan.steps, tasks);
     const moved = new Map(plan.steps.map(task => [task.id, task]));
     tasks = tasks.map(task => moved.get(task.id) || task);
     projects = [...projects, plan.project].sort(compareProjects);
@@ -1422,10 +1419,11 @@ async function reorderSelectedProjectSteps({ beforeId, sectionId = null, movedId
   const changed = reordered.filter((task, index) => task !== tasks[index]);
   if (!changed.length) return;
   diagnostics.order(diagnosticOp, "task", tasks, changed, projectSelectedIds, task => task.projectPosition);
+  const previous = tasks;
   tasks = reordered;
   diagnostics.observe(diagnosticOp, renderOpenProject);
   renderProjects();
-  try { await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed); }
+  try { await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, previous); }
   catch (_error) { diagnostics.error(diagnosticOp, _error); await refresh(); toast("Не вдалося зберегти порядок кроків"); }
 }
 
@@ -1453,9 +1451,10 @@ async function reorderProjectCards({ selectedIds, beforeId, method, sectionId })
   const changed = reordered.filter((project, index) => project !== projects[index]);
   if (!changed.length) return;
   diagnostics.order(diagnosticOp, "project", projects, changed, selectedIds);
+  const previous = projects;
   projects = reordered;
   diagnostics.observe(diagnosticOp, renderProjects);
-  try { await diagnostics.bind(diagnosticOp, projectDb.putMany)(changed); }
+  try { await diagnostics.bind(diagnosticOp, projectDb.editMany)(changed, previous); }
   catch (_error) { diagnostics.error(diagnosticOp, _error); await loadProjects(); toast("Не вдалося зберегти порядок проєктів"); }
 }
 
@@ -1683,7 +1682,7 @@ async function setProjectRootHidden(hidden) {
   if (!project || project.unsectionedHidden === hidden) return;
   const updated = createProject({ ...project, unsectionedHidden: hidden, updatedAt: new Date().toISOString() });
   try {
-    await projectDb.put(updated);
+    await projectDb.edit(updated, project);
     projects = projects.map(item => item.id === updated.id ? updated : item);
     renderOpenProject();
   } catch (_error) {
@@ -1727,7 +1726,7 @@ projectCollapseAll.addEventListener("click", async () => {
   };
   projectCollapseAll.disabled = true;
   try {
-    await projectDb.put(updated);
+    await projectDb.edit(updated, project);
     projects = projects.map(item => item.id === updated.id ? updated : item);
     if (activeProjectId === updated.id) renderOpenProject();
   } catch (_error) {
@@ -1760,7 +1759,7 @@ projectEls.taskList.addEventListener("click", async event => {
   const updated = createProject({ ...project,
     ...(id === PROJECT_ROOT_SECTION_ID ? { unsectionedCollapsed: !project.unsectionedCollapsed } : { projectSections: project.projectSections.map(section => section.id === id ? { ...section, collapsed: !section.collapsed } : section) }),
     updatedAt: new Date().toISOString() });
-  try { await projectDb.put(updated); projects = projects.map(item => item.id === updated.id ? updated : item); renderOpenProject(); }
+  try { await projectDb.edit(updated, project); projects = projects.map(item => item.id === updated.id ? updated : item); renderOpenProject(); }
   catch (_error) { toast("Не вдалося змінити секцію"); }
 });
 let sectionAddPress = null;
@@ -1817,7 +1816,7 @@ projectEls.addNewFirst.addEventListener("change", async () => {
   if (!project) return;
   const updated = createProject({ ...project, addNewTasksFirst: projectEls.addNewFirst.checked, updatedAt: new Date().toISOString() });
   projects = projects.map(item => item.id === updated.id ? updated : item);
-  try { await projectDb.put(updated); }
+  try { await projectDb.edit(updated, project); }
   catch (_error) {
     projects = projects.map(item => item.id === project.id ? project : item);
     projectEls.addNewFirst.checked = project.addNewTasksFirst === true;

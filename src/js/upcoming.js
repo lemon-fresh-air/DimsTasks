@@ -606,7 +606,7 @@ window.addEventListener("pointerup", async event => {
   if (!changed.length) { diagnostics.capture("operation.rejected", diagnosticOp); await finishUpcomingGhost(gesture, null); return; }
   try {
     if (reorder) diagnostics.order(diagnosticOp, "task", tasks, changed, gesture.ids, upcomingTaskPosition);
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, tasks);
     rememberUpcomingFeedScroll();
     selectedTaskIds = new Set();
     await refresh();

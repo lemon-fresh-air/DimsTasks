@@ -38,7 +38,13 @@ const { openTestApp } = require("./e2e-helper");
       });
       assert.ok(Math.abs(centerOffset) <= 2, `${toolbarId}: ряд дій має бути по центру`);
       await dots.click();
-      assert.equal(await page.locator(".toast-message").textContent(), "В розробці");
+      const menuId = await dots.getAttribute("aria-controls");
+      if (menuId) {
+        await page.locator(`#${menuId} [role="menuitem"]`).waitFor();
+        await page.keyboard.press("Escape");
+      } else {
+        assert.equal(await page.locator(".toast-message").textContent(), "В розробці");
+      }
     }
     await page.evaluate(id => selectListSection(id, true), ids.sectionId);
     await checkPlaceholder("#list-section-selection-toolbar");
@@ -73,8 +79,8 @@ const { openTestApp } = require("./e2e-helper");
     await page.evaluate(({ listId, taskId }) => { openList(listId); selectTask(taskId); }, ids);
     const listSun = page.locator("#add-selected-today");
     await page.click("#task-selection-more-trigger");
-    await page.click("#select-all-tasks");
-    assert.equal(await page.locator("#task-selection-more-menu").isHidden(), true);
+    assert.equal(await page.locator("#select-all-tasks").isHidden(), true);
+    await page.keyboard.press("Escape");
     await listSun.click();
     await page.waitForFunction(id => tasks.some(task => task.id === id && task.addedToTodayDate === localDateValue()), ids.taskId);
 

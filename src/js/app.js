@@ -227,6 +227,8 @@ function updateArchiveListSelection(expanded) {
 }
 
 function renderListMenu() {
+  syncConversionMenu("list", selectedListIds.size === 1 && conversionDestinations(lists, null)
+    .some(list => selectedListIds.has(list.id)));
   const inboxIndex = lists.findIndex(list => list.kind === "inbox");
   const menuLists = lists.slice();
   menuLists.splice(inboxIndex < 0 ? 0 : inboxIndex + 1, 0, todayList);
@@ -371,7 +373,7 @@ async function loadAndNormalizeTaskOrder() {
   const loaded = await taskDb.all();
   const normalized = normalizeTaskOrder(loaded);
   const changed = normalized.filter((task, index) => task !== loaded[index]);
-  if (changed.length) await taskDb.putMany(changed);
+  if (changed.length) await taskDb.editMany(changed, loaded);
   tasks = normalized.sort(compareTasks);
   await syncTodayLayout();
   renderCurrentTasks();
@@ -657,16 +659,17 @@ async function applyBackup(mode) {
   backupBusy = true;
   els.backupStatus.textContent = "Відновлення даних…";
   try {
-    const previous = await appDb.exportAll();
+    let previous;
     let result = normalizeBackupTodayLayout(pendingBackup.data);
     let report = "Дані замінено";
     if (mode === "merge") {
       const merged = await diagnostics.bind(diagnosticOp, appDb.mergeAll)(result, (local, incoming) => mergeBackupData(completeBackupFields(local), incoming));
+      previous = merged.previous;
       result = merged.data;
       report = `Дані злито: додано ${merged.changes.added}, оновлено ${merged.changes.updated}, збережено локальних ${merged.changes.kept}`;
     } else {
       result = preserveBackupNaming(result, await appDb.get("settings", BACKUP_NAMING_SETTINGS_ID));
-      await diagnostics.bind(diagnosticOp, appDb.replaceAll)(result);
+      previous = await diagnostics.bind(diagnosticOp, appDb.replaceAll)(result);
     }
     clearPreparedBackupDownload();
     clearBackupSelection();
@@ -680,7 +683,7 @@ async function applyBackup(mode) {
       const undoOp = diagnostics.start("action.undo", { parent: diagnosticOp?.id });
       backupBusy = true;
       try {
-        await diagnostics.bind(undoOp, appDb.replaceAll)(previous);
+        await diagnostics.bind(undoOp, appDb.replaceAll)(previous, placementInventory(result));
         clearPreparedBackupDownload();
         await initializeApp();
         els.backupStatus.textContent = "Імпорт відмінено. Попередні дані відновлено.";
@@ -710,7 +713,7 @@ async function processOverdueTasks() {
     const updated = returnOverdueTasksToInbox(tasks, { enabled: returnOverdueToInbox, localDate: localDateValue(), localTime: localTimeValue(), returnedAt });
     const changed = updated.filter((task, index) => task !== tasks[index]);
     if (!changed.length) return false;
-    await taskDb.putMany(changed);
+    await taskDb.editMany(changed, tasks);
     tasks = updated.sort(compareTasks);
     renderCurrentTasks();
     return true;
@@ -784,7 +787,7 @@ els.daySwitch.addEventListener("click", () => {
 });
 els.dayChangeConfirm.addEventListener("click", () => window.location.reload());
 document.addEventListener("click", event => {
-  if (event.target.closest(".selection-more-placeholder")) toast("В розробці");
+  if (event.target.closest(".selection-more-placeholder:not([data-conversion-more])")) toast("В розробці");
 });
 document.addEventListener("click", event => {
   if (ensureCurrentDay() || event.target.closest("#day-change-confirm")) return;
@@ -801,7 +804,7 @@ async function addList(title, { fromMainMenu = true } = {}) {
   const diagnosticOp = diagnostics.start("list.create");
   const normalizedTitle = title.trim();
   if (!normalizedTitle) { diagnostics.capture("operation.rejected", diagnosticOp); return null; }
-  if (lists.some(list => displayListTitle(list).localeCompare(normalizedTitle, "uk", { sensitivity: "accent" }) === 0)) {
+  if (listTitleTaken(lists, normalizedTitle)) {
     diagnostics.capture("operation.rejected", diagnosticOp);
     toast("Список із такою назвою вже існує");
     if (fromMainMenu) els.newListTitle.focus();
@@ -821,6 +824,134 @@ async function addList(title, { fromMainMenu = true } = {}) {
     toast("Не вдалося додати список");
     return null;
   }
+}
+
+const conversionPicker = document.querySelector("#list-conversion-picker");
+const conversionDestination = document.querySelector("#list-conversion-destination");
+const conversionError = document.querySelector("#list-conversion-error");
+let pendingListConversion;
+let listConversionBusy = false;
+
+function renderListSelectOptions(select, records) {
+  select.replaceChildren(...records.map(list => new Option(displayListTitle(list), list.id)));
+}
+
+function syncConversionMenu(kind, available) {
+  const trigger = document.getElementById(`${kind}-conversion-more`);
+  trigger.hidden = !available;
+  trigger.setAttribute("aria-expanded", "false");
+  document.getElementById(`${kind}-conversion-menu`).hidden = true;
+}
+
+function closeConversionMenu(trigger, returnFocus = false) {
+  document.getElementById(trigger.getAttribute("aria-controls")).hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  if (returnFocus) trigger.focus({ preventScroll: true });
+}
+
+for (const trigger of document.querySelectorAll("[data-conversion-more]")) {
+  const menu = document.getElementById(trigger.getAttribute("aria-controls"));
+  trigger.addEventListener("click", () => {
+    if (!menu.hidden) { closeConversionMenu(trigger); return; }
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    focusMenuItem(menu);
+  });
+  document.addEventListener("click", event => {
+    if (!menu.hidden && !menu.contains(event.target) && !trigger.contains(event.target)) closeConversionMenu(trigger);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || menu.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeConversionMenu(trigger, true);
+  }, true);
+  menu.querySelector("button").addEventListener("click", async event => {
+    closeConversionMenu(trigger, true);
+    if (listConversionBusy) return;
+    const fromSection = event.currentTarget.dataset.convertPlacement === "section";
+    const selectedIds = fromSection ? selectedListSectionIds : selectedListIds;
+    if (selectedIds.size !== 1) return;
+    const [id] = selectedIds;
+    const request = fromSection ? { listId: activeListId, sectionId: id } : { listId: id };
+    try {
+      const data = await appDb.exportAll();
+      const source = validateListConversion(data.lists, data.sections, request);
+      if (fromSection) {
+        confirmListConversion(request, `Перетворити секцію «${source.title}» на список?`, data);
+        return;
+      }
+      pendingListConversion = { request, data };
+      renderListSelectOptions(conversionDestination, conversionDestinations(data.lists, request.listId));
+      validateConversionDestination();
+      conversionPicker.showModal();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+}
+
+function validateConversionDestination() {
+  const request = { ...pendingListConversion.request, destinationId: conversionDestination.value };
+  let message = "";
+  try { validateListConversion(pendingListConversion.data.lists, pendingListConversion.data.sections, request); }
+  catch (error) { message = error.message; }
+  conversionError.textContent = message;
+  conversionError.hidden = !message;
+  conversionPicker.querySelector('[type="submit"]').disabled = Boolean(message);
+  return !message;
+}
+
+conversionDestination.addEventListener("change", validateConversionDestination);
+document.querySelector("#list-conversion-cancel").addEventListener("click", () => conversionPicker.close());
+conversionPicker.querySelector("form").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!validateConversionDestination()) return;
+  const request = { ...pendingListConversion.request, destinationId: conversionDestination.value };
+  const { data } = pendingListConversion;
+  const source = data.lists.find(list => list.id === request.listId);
+  const destination = data.lists.find(list => list.id === request.destinationId);
+  conversionPicker.close();
+  confirmListConversion(request, `Перетворити список «${source.title}» на секцію списку «${destination.title}»?`, data);
+});
+
+function confirmListConversion(request, question, data) {
+  const { titles, taskIds } = listConversionConfirmation(data.lists, data.sections, data.tasks, request);
+  request = { ...request, confirmation: { titles, taskIds } };
+  confirmEditorSave(`${question} Завдань буде перенесено: ${taskIds.length}.`, async () => {
+    if (listConversionBusy) return;
+    listConversionBusy = true;
+    try {
+      let placement;
+      try {
+        placement = await convertListPlacement(request);
+      } catch (error) {
+        toast(error instanceof DOMException ? "Не вдалося зберегти перетворення" : error.message);
+        return;
+      }
+      const [nextLists, nextSections, nextProjects, nextTasks, defaultListId] = await Promise.all([
+        listDb.all(), sectionDb.all(), projectDb.all(), taskDb.all(), settingsDb.todayListId()
+      ]);
+      lists = nextLists.sort(compareLists);
+      sections = nextSections;
+      projects = nextProjects;
+      tasks = nextTasks.sort(compareTasks);
+      todayDefaultListId = defaultListId || INBOX_LIST_ID;
+      openList(placement.listId);
+      renderProjects();
+      renderCompletedTasks();
+      refreshSearchDialog();
+      if (placement.sectionId) {
+        els.list.querySelector(`[data-section-id="${CSS.escape(placement.sectionId)}"]`)
+          ?.scrollIntoView({ block: "nearest" });
+      }
+      recordMobileNavigation(true);
+    } catch (_error) {
+      toast("Перетворення збережено. Перезавантажте застосунок, щоб оновити екран");
+    } finally {
+      listConversionBusy = false;
+    }
+  }, () => {}, { saveLabel: "Перетворити", discardLabel: "Скасувати" });
 }
 
 function showListEditorError(message = "") {
@@ -857,7 +988,7 @@ listCollapseAll.addEventListener("click", async () => {
       const collapsed = listSections.some(section => !section.collapsed);
       const updatedAt = new Date().toISOString();
       const updates = new Map(listSections.map(section => [section.id, { ...section, collapsed, updatedAt }]));
-      await sectionDb.putMany([...updates.values()]);
+      await sectionDb.editMany([...updates.values()], listSections);
       sections = sections.map(section => updates.get(section.id) || section);
     }
     renderCurrentTasks();
@@ -873,6 +1004,7 @@ function syncListSectionSelection() {
   const valid = new Set(regular ? orderedListSections().map(section => section.id) : []);
   for (const id of selectedListSectionIds) if (!valid.has(id)) selectedListSectionIds.delete(id);
   const selected = selectedListSectionIds.size > 0;
+  syncConversionMenu("section", selectedListSectionIds.size === 1 && !isListArchived(activeList()));
   document.querySelector("#list-section-selection-toolbar").hidden = !selected;
   document.querySelector("#list-section-selection-count").textContent = `Секцій: ${selectedListSectionIds.size}`;
   document.querySelector("#list-section-rename").disabled = selectedListSectionIds.size !== 1 || projectSectionBusy;
@@ -921,7 +1053,7 @@ async function changeListSections(transform, expectedListId = activeListId) {
     const list = activeList();
     if (!projectEls.screen.hidden || list?.kind !== "regular" || list.id !== expectedListId) throw new Error("Список змінився. Спробуйте ще раз");
     const plan = transform(list);
-    await diagnostics.bind(diagnosticOp, sectionDb.applyChanges)(plan);
+    await diagnostics.bind(diagnosticOp, sectionDb.applyChanges)(plan, { sections, tasks });
     const sectionUpdates = new Map((plan.sections || []).map(section => [section.id, section]));
     const deletedSections = new Set(plan.deletedSectionIds || []);
     sections = sections.filter(section => !deletedSections.has(section.id)).map(section => {
@@ -1022,7 +1154,7 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
     els.listEditorName.focus();
     return;
   }
-  if (lists.some(item => item.id !== list.id && displayListTitle(item).localeCompare(title, "uk", { sensitivity: "accent" }) === 0)) {
+  if (listTitleTaken(lists, title, list.id)) {
     showListEditorError("Список із такою назвою вже існує");
     els.listEditorName.focus();
     return;
@@ -1034,7 +1166,7 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
   else if (color === "") delete customFields.accentColor;
   const updated = { ...list, title, customFields, isListArchived: isArchived, updatedAt: new Date().toISOString() };
   try {
-    await diagnostics.bind(diagnosticOp, listDb.put)(updated);
+    await diagnostics.bind(diagnosticOp, listDb.editMany)([updated], [list]);
     lists = lists.map(item => item.id === updated.id ? updated : item).sort(compareLists);
     renderListNavigation();
     renderCurrentTasks();
@@ -1100,14 +1232,11 @@ async function deleteSelectedLists() {
   const diagnosticOp = diagnostics.start("list.bulk_delete", { count: selectedListIds.size });
   const ids = new Set(selectedListIds);
   if (!ids.size) return;
-  const deletedLists = lists.filter(list => ids.has(list.id));
-  const deletedTasks = tasks.filter(task => ids.has(task.listId));
   const previousActiveListId = activeListId;
   const now = new Date().toISOString();
   els.listSelectionDeleteConfirm.disabled = true;
   try {
-    const deletedSections = (await appDb.all("sections")).filter(section => ids.has(section.listId));
-    await diagnostics.bind(diagnosticOp, listDb.deleteManyAndMoveTasksToInbox)([...ids], now);
+    const snapshot = await diagnostics.bind(diagnosticOp, listDb.deleteManyAndMoveTasksToInbox)([...ids], now);
     tasks = tasks.map(task => ids.has(task.listId) ? { ...task, listId: INBOX_LIST_ID, sectionId: null, updatedAt: now } : task);
     lists = lists.filter(list => !ids.has(list.id));
     sections = sections.filter(section => !ids.has(section.listId));
@@ -1120,14 +1249,12 @@ async function deleteSelectedLists() {
       duration: 3000,
       action: async () => {
         try {
-          await diagnostics.bind(diagnosticOp, listDb.restoreDeleted)({ lists: deletedLists, sections: deletedSections, tasks: deletedTasks });
-          const restoredTasks = new Map(deletedTasks.map(task => [task.id, task]));
-          lists = [...lists.filter(list => !ids.has(list.id)), ...deletedLists].sort(compareLists);
-           sections = [...sections, ...deletedSections];
-          tasks = tasks.map(task => restoredTasks.get(task.id) || task);
+          await diagnostics.bind(diagnosticOp, listDb.restoreDeleted)(snapshot);
+          lists = (await listDb.all()).sort(compareLists);
+          sections = await sectionDb.all();
           activeListId = previousActiveListId;
           renderListNavigation();
-          renderCurrentTasks();
+          await refresh();
           toast(ids.size === 1 ? "Список відновлено" : `Відновлено списків: ${ids.size}`);
         } catch (_error) { diagnostics.error(diagnosticOp, _error);
           toast("Не вдалося відновити списки");
@@ -1157,7 +1284,7 @@ async function reorderTaskLists({ selectedIds, beforeId, method }) {
   lists = reordered;
   diagnostics.observe(diagnosticOp, renderListMenu);
   try {
-    await diagnostics.bind(diagnosticOp, listDb.putMany)(changed);
+    await diagnostics.bind(diagnosticOp, listDb.editMany)(changed, previous);
     return true;
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
     lists = previous;
@@ -1577,7 +1704,7 @@ async function updateSelectedTaskDates(dueDate, dueTime) {
   const changed = updatedTasks.filter(task => selectedIds.has(task.id));
   if (!changed.length) return;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, tasks);
     tasks = updatedTasks.sort(compareTasks);
     renderCurrentTasks();
     await animateBulkDateChange(selectedIds, previousPositions);
@@ -1635,19 +1762,13 @@ async function moveSelectedTasksToList(listId, sectionId = null) {
   const updatedAt = new Date().toISOString();
   const movedTasks = selected.map((task, position) => ({ ...task, listId, sectionId, position, updatedAt }));
   diagnostics.capture("move.planned", diagnosticOp, { count: selected.length, sample: selected, to: listId });
-  const movedById = new Map(movedTasks.map(task => [task.id, task]));
-  const targetCount = movedTasks.length;
-  const shiftedTasks = tasks
-    .filter(task => !selectedIds.has(task.id) && taskOrderScope(task) === taskOrderScope(movedTasks[0]))
-    .map(task => ({ ...task, position: (Number.isFinite(task.position) ? task.position : 0) + targetCount, updatedAt }));
-  const shiftedById = new Map(shiftedTasks.map(task => [task.id, task]));
   const previousPositions = captureTaskPositions();
   closeSelectedListDropdown();
   closeUpcomingListDropdown({ restoreFocus: true });
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)([...movedTasks, ...shiftedTasks]);
+    await diagnostics.bind(diagnosticOp, taskDb.moveToFront)(movedTasks, selected);
     await rememberProjectLists(movedTasks, listId, diagnosticOp);
-    tasks = tasks.map(task => movedById.get(task.id) || shiftedById.get(task.id) || task).sort(compareTasks);
+    tasks = (await taskDb.all()).sort(compareTasks);
     selectedTaskIds = new Set();
     if (!upcoming.screen.hidden) {
       rememberUpcomingFeedScroll();
@@ -1662,7 +1783,7 @@ async function moveSelectedTasksToList(listId, sectionId = null) {
     toast(selected.length === 1 ? `Завдання переміщено до «${displayListTitle(target)}»` : `Переміщено завдань: ${selected.length}`);
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
     closeSelectedListDropdown();
-    toast("Не вдалося перемістити завдання");
+    toast(_error instanceof DOMException ? "Не вдалося перемістити завдання" : _error.message);
   }
 }
 
@@ -1671,12 +1792,8 @@ async function persistTaskListMove(task, listId, sectionId = null) {
   diagnostics.capture("move.planned", diagnosticOp, { task: task.id, from: task.listId, to: listId, position: task.position });
   const updatedAt = new Date().toISOString();
   const movedTask = { ...task, listId, sectionId, position: 0, updatedAt };
-  const shiftedTasks = tasks
-    .filter(item => item.id !== task.id && taskOrderScope(item) === taskOrderScope(movedTask))
-    .map(item => ({ ...item, position: (Number.isFinite(item.position) ? item.position : 0) + 1, updatedAt }));
-  const replacements = new Map([movedTask, ...shiftedTasks].map(item => [item.id, item]));
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)([movedTask, ...shiftedTasks]);
-  tasks = tasks.map(item => replacements.get(item.id) || item).sort(compareTasks);
+  await diagnostics.bind(diagnosticOp, taskDb.moveToFront)([movedTask], [task]);
+  tasks = (await taskDb.all()).sort(compareTasks);
   await rememberProjectLists([movedTask], listId, diagnosticOp);
 }
 
@@ -1684,7 +1801,7 @@ async function moveOpenTaskImmediatelyToList(listId) {
   const diagnosticOp = diagnostics.start("task.move_editor", { to: listId });
   const task = tasks.find(item => item.id === els.editor.dataset.taskId);
   try {
-    if (task && task.listId !== listId) await diagnostics.bind(diagnosticOp, persistTaskListMove)(task, listId);
+    if (task && (task.listId !== listId || !(await appDb.get("lists", listId)))) await diagnostics.bind(diagnosticOp, persistTaskListMove)(task, listId);
     else diagnostics.capture("operation.rejected", diagnosticOp);
     setTaskEditorListUI(listId);
     updateDesktopSaveState();
@@ -1692,7 +1809,7 @@ async function moveOpenTaskImmediatelyToList(listId) {
     if (task) diagnostics.capture("view.observed", diagnosticOp,
       { task: task.id, list: activeListId, present: rendered.some(item => item.id === task.id), count: rendered.length });
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
-    toast("Не вдалося перемістити завдання");
+    toast(_error instanceof DOMException ? "Не вдалося перемістити завдання" : _error.message);
   }
 }
 
@@ -1937,7 +2054,7 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
         await syncTodayLayout().catch(() => {});
         if (activeListId === screen) {
           renderCurrentTasks();
-          toast("Не вдалося перемістити завдання");
+          toast(_error instanceof DOMException ? "Не вдалося перемістити завдання" : _error.message);
         }
       }
       return false;
@@ -1955,7 +2072,7 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
         return true;
       } catch (_error) { diagnostics.error(diagnosticOp, _error);
         renderCurrentTasks();
-        toast("Не вдалося зберегти порядок");
+        toast(_error instanceof DOMException ? "Не вдалося зберегти порядок" : _error.message);
         return false;
       }
     }
@@ -1992,7 +2109,7 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
     tasks = reordered.sort(compareTasks);
     diagnostics.observe(diagnosticOp, renderCurrentTasks);
     try {
-      await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+      await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, previous, movedIds);
       return true;
     } catch (_error) { diagnostics.error(diagnosticOp, _error);
       tasks = previous;
@@ -2011,7 +2128,7 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
   tasks = reordered.sort(compareTasks);
   diagnostics.observe(diagnosticOp, renderCurrentTasks);
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(changed);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(changed, previous);
     return true;
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
     tasks = previous;
@@ -2019,6 +2136,16 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
     toast("Не вдалося зберегти порядок");
     return false;
   }
+}
+
+function openTaskTextEdits(initial = JSON.parse(els.editor.dataset.initialState || "{}")) {
+  const { title, description, dueDate, dueTime } = JSON.parse(editorState());
+  return {
+    ...(title.trim() && title !== initial.title && { title: title.trim() }),
+    ...(description !== initial.description && { description: description.trim() }),
+    ...(dueDate !== initial.dueDate && { dueDate: dueDate || null }),
+    ...((dueTime !== initial.dueTime || dueDate !== initial.dueDate) && { dueTime: dueDate && dueTime || null })
+  };
 }
 
 async function saveOpenTask() {
@@ -2030,18 +2157,16 @@ async function saveOpenTask() {
   const task = tasks.find(item => item.id === id);
   const title = els.input.value.trim();
   if (!task || !title) { diagnostics.capture("operation.rejected", diagnosticOp); return false; }
-  const listId = lists.some(list => list.id === els.taskListSelect.value) ? els.taskListSelect.value : task.listId;
-  const changedList = listId !== task.listId;
-  const sectionId = sections.some(section => section.id === els.taskSectionSelect.value && section.listId === listId) ? els.taskSectionSelect.value : null;
-  const changedScope = changedList || sectionId !== task.sectionId;
   const project = projects.find(item => item.id === task.projectId);
-  const projectSectionId = project?.projectSections?.some(section => section.id === els.taskProjectSectionSelect.value) ? els.taskProjectSectionSelect.value : null;
-  const updatedTask = { ...task, listId, sectionId, projectSectionId, position: changedScope ? 0 : task.position, title, description: els.description.value.trim(), dueDate: els.date.value || null, dueTime: els.date.value && els.time.value ? els.time.value : null, updatedAt: new Date().toISOString() };
-  const shiftedTasks = changedScope
-    ? tasks.filter(item => item.id !== task.id && taskOrderScope(item) === taskOrderScope(updatedTask)).map(item => ({ ...item, position: (Number.isFinite(item.position) ? item.position : 0) + 1 }))
-    : [];
-  diagnostics.capture("task.prepared", diagnosticOp, { task: id, from: task.listId, to: listId, project: project?.id });
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)([updatedTask, ...shiftedTasks]);
+  const initial = JSON.parse(els.editor.dataset.initialState || "{}");
+  const projectSectionId = els.taskProjectSectionSelect.value;
+  const updatedTask = { ...task, ...openTaskTextEdits(initial), updatedAt: new Date().toISOString() };
+  if (projectSectionId !== initial.projectSectionId) {
+    updatedTask.projectSectionId = project?.projectSections?.some(section => section.id === projectSectionId)
+      ? projectSectionId : null;
+  }
+  diagnostics.capture("task.prepared", diagnosticOp, { task: id, from: task.listId, to: task.listId, project: project?.id });
+  await diagnostics.bind(diagnosticOp, taskDb.edit)(updatedTask, task);
   await refresh({ diagnosticOp, diagnosticTask: id });
   return true;
 }
@@ -2086,7 +2211,7 @@ async function detachOpenTaskFromProject(task, editedTask) {
     .map(item => item.id === task.id ? { ...editedTask, updatedAt: new Date().toISOString() } : item);
   els.taskDetachProject.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(updates);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(updates, tasks);
     const replacements = new Map(updates.map(item => [item.id, item]));
     tasks = tasks.map(item => replacements.get(item.id) || item).sort(compareTasks);
     await closeProject();
@@ -2120,7 +2245,7 @@ async function convertOpenStepToProject(task, editedTask) {
   els.taskDetachProject.disabled = true;
   let converted = false;
   try {
-    await diagnostics.bind(diagnosticOp, projectDb.convertStep)(task.id, task.projectId, project);
+    const removedStep = await diagnostics.bind(diagnosticOp, projectDb.convertStep)(task.id, task.projectId, project, changedFields(task, editedTask));
     tasks = tasks.filter(item => item.id !== task.id);
     selectedTaskIds.delete(task.id);
     projects.push(project);
@@ -2132,7 +2257,7 @@ async function convertOpenStepToProject(task, editedTask) {
     toast("Новий проєкт створено", {
       duration: 3000,
       action: async () => {
-        const restoredTask = { ...editedTask, updatedAt: new Date().toISOString() };
+        const restoredTask = { ...removedStep, updatedAt: new Date().toISOString() };
         try {
           await diagnostics.bind(diagnosticOp, projectDb.undoConvertedStep)(project, restoredTask);
           projects = projects.filter(item => item.id !== project.id);
@@ -2256,7 +2381,7 @@ async function setTaskToday(id, added, { undoOnRemove = false } = {}) {
   const updated = setTaskAddedToToday(task, date, added);
   if (updated === task) return;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.put)(updated);
+    await diagnostics.bind(diagnosticOp, taskDb.edit)(updated, task);
     await refresh();
     if (els.editor.dataset.taskId === id) openTaskDetails(updated);
     if (!projectEls.screen.hidden) renderOpenProject();
@@ -2265,7 +2390,7 @@ async function setTaskToday(id, added, { undoOnRemove = false } = {}) {
       const current = tasks.find(item => item.id === id);
       if (!current || current.status !== "active" || current.addedToTodayDate) return;
       try {
-        await diagnostics.bind(diagnosticOp, taskDb.put)(setTaskAddedToToday(current, date, true));
+        await diagnostics.bind(diagnosticOp, taskDb.edit)(setTaskAddedToToday(current, date, true), current);
         await refresh();
         if (!projectEls.screen.hidden) renderOpenProject();
         toast(task.dueDate === date ? "Ручне додавання відновлено" : "Повернуто до «Сьогодні»");
@@ -2285,7 +2410,7 @@ async function toggleSelectedTasksToday(button, records) {
   const diagnosticOp = diagnostics.start("task.today", { active: added, count: updated.length });
   button.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.putMany)(updated);
+    await diagnostics.bind(diagnosticOp, taskDb.editMany)(updated, tasks);
     await refresh();
     if (!projectEls.screen.hidden) renderOpenProject();
     toast(added ? "Додано до «Сьогодні»" : "Ручне додавання знято");
@@ -2317,8 +2442,8 @@ async function completeTask(task, changes = {}, toggle, { fromSearch = false } =
     ? carryTodayProjectGroup(previousGroupLayout, tasks, completedTask, groupDate, projects) : null;
   try {
     if (groupSuccessor) {
-      await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(previousGroupLayout, groupSuccessor, groupDate, [completedTask]);
-    } else await diagnostics.bind(diagnosticOp, taskDb.put)(completedTask);
+      await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(previousGroupLayout, groupSuccessor, groupDate, [completedTask], [task]);
+    } else await diagnostics.bind(diagnosticOp, taskDb.edit)(completedTask, task);
   } catch (error) {
     diagnostics.error(diagnosticOp, error);
     if (toggle) toggle.disabled = false;
@@ -2333,12 +2458,12 @@ async function completeTask(task, changes = {}, toggle, { fromSearch = false } =
       const restored = { ...completedTask, status: "active", completedAt: null, updatedAt: new Date().toISOString() };
       if (groupSuccessor && groupDate === localDateValue()) {
         try {
-          await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(groupSuccessor, previousGroupLayout, groupDate, [restored]);
+          await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(groupSuccessor, previousGroupLayout, groupDate, [restored], [completedTask]);
         } catch (error) {
           diagnostics.error(diagnosticOp, error);
-          await diagnostics.bind(diagnosticOp, taskDb.put)(restored);
+          await diagnostics.bind(diagnosticOp, taskDb.edit)(restored, completedTask);
         }
-      } else await diagnostics.bind(diagnosticOp, taskDb.put)(restored);
+      } else await diagnostics.bind(diagnosticOp, taskDb.edit)(restored, completedTask);
       await refresh();
       toast("Виконання скасовано");
     }
@@ -2494,7 +2619,7 @@ quickChecklist.form.addEventListener("submit", async event => {
   quickChecklistSaving = true;
   quickChecklist.save.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.put)({ ...task, description, updatedAt: new Date().toISOString() });
+    await diagnostics.bind(diagnosticOp, taskDb.edit)({ ...task, description, updatedAt: new Date().toISOString() }, task);
     closeQuickChecklist();
     await refresh();
     toast("Пункт додано");
@@ -2713,10 +2838,10 @@ document.querySelector("#clear-data-form").addEventListener("submit", async even
     projects: document.querySelector("#clear-projects").checked,
     settings: document.querySelector("#clear-settings").checked };
   try {
-    const snapshot = await appDb.exportAll();
     diagnostics.capture("clear.selection", diagnosticOp, selection);
-    await diagnostics.bind(diagnosticOp, appDb.clearUserData)(selection);
-    clearDataSnapshot = snapshot;
+    const snapshot = await diagnostics.bind(diagnosticOp, appDb.clearUserData)(selection);
+    clearDataSnapshot = { data: snapshot, expected: selection.lists
+      ? placementInventory({ lists: [{ id: INBOX_LIST_ID }], sections: [] }) : placementInventory(snapshot) };
     clearDataDialog.close();
     await initializeApp();
     toast(selection.completed && !selection.active && !selection.lists && !selection.projects && !selection.settings ? "Історію видалено" : "Вибрані дані видалено", { duration: 3000, action: async () => {
@@ -2725,7 +2850,7 @@ document.querySelector("#clear-data-form").addEventListener("submit", async even
       const saved = clearDataSnapshot;
       clearDataSnapshot = null;
       try {
-        await diagnostics.bind(undoOp, appDb.replaceAll)(saved);
+        await diagnostics.bind(undoOp, appDb.replaceAll)(saved.data, saved.expected);
         await initializeApp();
         toast("Очищення скасовано");
       } catch (_error) { diagnostics.error(undoOp, _error);
@@ -2733,7 +2858,7 @@ document.querySelector("#clear-data-form").addEventListener("submit", async even
         toast("Не вдалося відновити дані");
       }
     } });
-    setTimeout(() => { if (clearDataSnapshot === snapshot) clearDataSnapshot = null; }, 3000);
+    setTimeout(() => { if (clearDataSnapshot?.data === snapshot) clearDataSnapshot = null; }, 3000);
   } catch (_error) { diagnostics.error(diagnosticOp, _error);
     clearDataConfirm.disabled = false;
     toast("Не вдалося очистити дані");
@@ -2807,7 +2932,7 @@ els.completedTaskRestore.addEventListener("click", async () => {
   const diagnosticOp = diagnostics.start("task.reopen", { task: task.id, list: task.listId });
   els.completedTaskRestore.disabled = true;
   try {
-    await diagnostics.bind(diagnosticOp, taskDb.put)({ ...task, status: "active", completedAt: null, updatedAt: new Date().toISOString() });
+    await diagnostics.bind(diagnosticOp, taskDb.edit)({ ...task, status: "active", completedAt: null, updatedAt: new Date().toISOString() }, task);
     completedDetailId = null;
     await refresh();
     toast("Завдання повернуто в активні");
@@ -3093,6 +3218,11 @@ els.calendarRangeSelect.addEventListener("change", async () => {
 els.editorBack.addEventListener("click", () => saveAndLeaveTaskEditor({ allowEmptyNew: true, returnToSearch: true }));
 const taskSelectionMoreTrigger = document.querySelector("#task-selection-more-trigger");
 const taskSelectionMoreMenu = document.querySelector("#task-selection-more-menu");
+const removeSelectedListSection = document.querySelector("#remove-selected-list-section");
+const removeSelectedListSectionDialog = document.querySelector("#remove-selected-list-section-dialog");
+const removeListSectionCancel = removeSelectedListSectionDialog.querySelector(".editor-modal-close");
+const removeListSectionConfirm = removeSelectedListSectionDialog.querySelector(".primary-action");
+const removeListSectionError = removeSelectedListSectionDialog.querySelector(".form-error");
 const duplicateTaskDialog = document.querySelector("#duplicate-task-dialog");
 const duplicateTaskList = document.querySelector("#duplicate-task-list");
 const duplicateTaskSave = document.querySelector("#duplicate-task-save");
@@ -3108,10 +3238,47 @@ function closeTaskSelectionMore({ returnFocus = false } = {}) {
 
 taskSelectionMoreTrigger.addEventListener("click", () => {
   if (!taskSelectionMoreMenu.hidden) { closeTaskSelectionMore(); return; }
+  const regular = activeList()?.kind === "regular";
+  els.selectAllTasks.hidden = regular;
+  removeSelectedListSection.hidden = !regular || !tasks.some(task =>
+    task.listId === activeListId && task.sectionId && selectedTaskIds.has(task.id));
   syncFavoriteAction("selected-task", favoriteSelection("tasks", selectedTaskIds));
   openPositionedMenu(taskSelectionMoreMenu, taskSelectionMoreTrigger);
   taskSelectionMoreTrigger.setAttribute("aria-expanded", "true");
   taskSelectionMoreMenu.querySelector("button:not([hidden])").focus({ preventScroll: true });
+});
+removeSelectedListSection.addEventListener("click", () => {
+  closeTaskSelectionMore({ returnFocus: true });
+  removeListSectionError.hidden = true;
+  removeSelectedListSectionDialog.dataset.listId = activeListId;
+  removeSelectedListSectionDialog.showModal();
+});
+removeListSectionCancel.addEventListener("click", () => removeSelectedListSectionDialog.close());
+removeSelectedListSectionDialog.addEventListener("cancel", event => {
+  if (removeListSectionConfirm.disabled) event.preventDefault();
+});
+removeListSectionConfirm.addEventListener("click", async () => {
+  const selected = new Set(selectedTaskIds);
+  removeListSectionCancel.disabled = true;
+  removeListSectionConfirm.disabled = true;
+  removeListSectionError.hidden = true;
+  const saved = await changeListSections(list => {
+    const movedIds = orderedListSectionTasks(tasks, sections, list.id)
+      .filter(task => task.sectionId && selected.has(task.id)).map(task => task.id);
+    const moved = moveTaskBlockToSection(tasks, movedIds, list.id, null);
+    return { tasks: moved.filter((task, index) => task !== tasks[index]) };
+  }, removeSelectedListSectionDialog.dataset.listId);
+  removeListSectionCancel.disabled = false;
+  removeListSectionConfirm.disabled = false;
+  if (!saved) {
+    removeListSectionError.hidden = false;
+    removeListSectionConfirm.focus();
+    return;
+  }
+  selectedTaskIds.clear();
+  removeSelectedListSectionDialog.close();
+  renderCurrentTasks();
+  els.listEditorOpen.focus({ preventScroll: true });
 });
 taskSelectionMoreMenu.parentElement.addEventListener("keydown", event => {
   if (event.key === "Escape" && !taskSelectionMoreMenu.hidden) {
@@ -3170,8 +3337,7 @@ document.querySelector("#copy-selected-tasks").addEventListener("click", () => {
 function openDuplicateTask(task, trigger, draft = {}) {
   if (!task) return;
   const source = { ...task, ...draft };
-  const listOptions = lists.map(list => new Option(displayListTitle(list), list.id));
-  duplicateTaskList.replaceChildren(...listOptions);
+  renderListSelectOptions(duplicateTaskList, lists);
   duplicateTaskList.value = lists.some(list => list.id === task.listId) ? task.listId : INBOX_LIST_ID;
   duplicateTaskError.hidden = true;
   duplicateTaskRequest = { source, trigger,
@@ -3229,14 +3395,14 @@ document.querySelector("#duplicate-task-form").addEventListener("submit", async 
   duplicateTaskError.hidden = true;
   duplicateTaskSave.disabled = duplicateTaskCancel.disabled = duplicateTaskList.disabled = true;
   try {
-    await diagnostics.bind(op, taskDb.put)(copy);
+    await diagnostics.bind(op, taskDb.addDuplicate)(copy, source.id);
     duplicateTaskDialog.close();
     toast("Копію створено");
     await refresh({ diagnosticOp: op, diagnosticTask: copy.id });
   } catch (error) {
     diagnostics.error(op, error);
     if (duplicateTaskDialog.open) {
-      duplicateTaskError.textContent = "Не вдалося створити копію. Спробуйте ще раз.";
+      duplicateTaskError.textContent = error instanceof DOMException ? "Не вдалося створити копію. Спробуйте ще раз." : error.message;
       duplicateTaskError.hidden = false;
     }
   } finally {
@@ -3281,7 +3447,7 @@ taskClearDescriptionDialog.addEventListener("submit", async event => {
     const task = tasks.find(item => item.id === els.editor.dataset.taskId);
     if (!task) { taskClearDescriptionDialog.close(); return; }
     const session = taskEditorSession;
-    await taskDb.put({ ...task, description: "", updatedAt: new Date().toISOString() });
+    await taskDb.edit({ ...task, description: "", updatedAt: new Date().toISOString() }, task);
     if (session === taskEditorSession && task.id === els.editor.dataset.taskId) {
       els.description.value = "";
       taskDescriptionToggle.setAttribute("aria-expanded", "false");
@@ -3352,7 +3518,7 @@ taskMerge.results.addEventListener("click", async event => {
   button.disabled = true;
   try {
     const description = [target.description.trimEnd(), checklistLines.join("\n")].filter(Boolean).join("\n");
-    await taskDb.put({ ...target, description, updatedAt: new Date().toISOString() });
+    await taskDb.edit({ ...target, description, updatedAt: new Date().toISOString() }, target);
     closeTaskMerge();
     await refresh();
     toast("Чекліст додано до завдання");
@@ -3763,14 +3929,11 @@ els.taskSectionOptions.addEventListener("click", async event => {
       const diagnosticOp = diagnostics.start("task.move_section", { task: task.id, list: listId, section: sectionId });
       const updatedAt = new Date().toISOString();
       const moved = { ...task, sectionId, position: 0, updatedAt };
-      const shifted = tasks.filter(item => item.id !== task.id && taskOrderScope(item) === taskOrderScope(moved))
-        .map(item => ({ ...item, position: item.position + 1, updatedAt }));
       try {
-        await diagnostics.bind(diagnosticOp, taskDb.putMany)([moved, ...shifted]);
-        const replacements = new Map([moved, ...shifted].map(item => [item.id, item]));
-        tasks = tasks.map(item => replacements.get(item.id) || item).sort(compareTasks);
+        await diagnostics.bind(diagnosticOp, taskDb.moveToFront)([moved], [task]);
+        tasks = (await taskDb.all()).sort(compareTasks);
         renderCurrentTasks();
-      } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося змінити секцію"); return; }
+      } catch (_error) { diagnostics.error(diagnosticOp, _error); toast(_error instanceof DOMException ? "Не вдалося змінити секцію" : _error.message); return; }
     }
   }
   setTaskEditorSectionUI(listId, sectionId);
@@ -3973,7 +4136,7 @@ els.list.addEventListener("click", async event => {
   button.disabled = true;
   const updated = { ...section, collapsed: section.collapsed !== true, updatedAt: new Date().toISOString() };
   try {
-    await sectionDb.put(updated);
+    await sectionDb.editMany([updated], [section]);
     sections = sections.map(item => item.id === section.id ? updated : item);
     renderCurrentTasks();
   } catch (_error) { button.disabled = false; toast("Не вдалося змінити стан секції"); }
@@ -4049,7 +4212,7 @@ els.detailToggle.addEventListener("click", async () => {
   if (els.editor.classList.contains("description-edit-mode")) closeDescriptionEdit();
   const task = tasks.find(item => item.id === els.editor.dataset.taskId);
   if (!task) return;
-  const changes = { title: els.input.value.trim() || task.title, description: els.description.value.trim(), dueDate: els.date.value || null, dueTime: els.date.value && els.time.value ? els.time.value : null };
+  const changes = openTaskTextEdits();
   await completeTask(task, changes, els.detailToggle);
   els.editor.dataset.taskId = "";
   hideTaskEditor();
@@ -4102,7 +4265,7 @@ async function persistTaskProjectMove(task, projectId) {
   const updatedAt = new Date().toISOString();
   const bumped = tasks.filter(item => item.projectId === projectId && item.status === "active")
     .map(item => ({ ...item, projectPosition: (item.projectPosition ?? 0) + 1, updatedAt }));
-  await diagnostics.bind(diagnosticOp, taskDb.putMany)([{ ...task, projectId, projectSectionId: null, projectPosition: 0, updatedAt }, ...bumped]);
+  await diagnostics.bind(diagnosticOp, taskDb.editMany)([{ ...task, projectId, projectSectionId: null, projectPosition: 0, updatedAt }, ...bumped], tasks);
   await refresh();
   if (!projectEls.screen.hidden) renderOpenProject();
 }
