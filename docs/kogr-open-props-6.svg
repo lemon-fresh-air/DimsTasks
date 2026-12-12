@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="544" viewBox="0 0 820 544" role="img" aria-labelledby="title">
+<title id="title">12 кольорів КоГр для світлої теми</title>
+<rect width="820" height="544" rx="20" fill="#f7f8fa"/>
+<g font-family="system-ui,Segoe UI,sans-serif" fill="#20242b">
+<text x="32" y="45" font-size="25" font-weight="700">КоГр · 12 кольорів</text>
+<text x="32" y="71" font-size="15" fill="#4b5563">Open Props · рівень 6 · світла тема</text>
+<g transform="translate(32 94)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#FA5252"/>
+<text x="12" y="89" font-size="16" font-weight="650">Червоний</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--red-6 · #FA5252</text>
+</g>
+<g transform="translate(223 94)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#FD7E14"/>
+<text x="12" y="89" font-size="16" font-weight="650">Помаранчевий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--orange-6 · #FD7E14</text>
+</g>
+<g transform="translate(414 94)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#FAB005"/>
+<text x="12" y="89" font-size="16" font-weight="650">Жовтий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--yellow-6 · #FAB005</text>
+</g>
+<g transform="translate(605 94)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#82C91E"/>
+<text x="12" y="89" font-size="16" font-weight="650">Салатовий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--lime-6 · #82C91E</text>
+</g>
+<g transform="translate(32 236)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#40C057"/>
+<text x="12" y="89" font-size="16" font-weight="650">Зелений</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--green-6 · #40C057</text>
+</g>
+<g transform="translate(223 236)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#12B886"/>
+<text x="12" y="89" font-size="16" font-weight="650">Бірюзовий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--teal-6 · #12B886</text>
+</g>
+<g transform="translate(414 236)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#15AABF"/>
+<text x="12" y="89" font-size="16" font-weight="650">Блакитний</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--cyan-6 · #15AABF</text>
+</g>
+<g transform="translate(605 236)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#228BE6"/>
+<text x="12" y="89" font-size="16" font-weight="650">Синій</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--blue-6 · #228BE6</text>
+</g>
+<g transform="translate(32 378)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#7950F2"/>
+<text x="12" y="89" font-size="16" font-weight="650">Фіолетовий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--violet-6 · #7950F2</text>
+</g>
+<g transform="translate(223 378)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#BE4BDB"/>
+<text x="12" y="89" font-size="16" font-weight="650">Пурпурний</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--purple-6 · #BE4BDB</text>
+</g>
+<g transform="translate(414 378)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#E64980"/>
+<text x="12" y="89" font-size="16" font-weight="650">Рожевий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--pink-6 · #E64980</text>
+</g>
+<g transform="translate(605 378)">
+<rect width="180" height="128" rx="12" fill="#fff" stroke="#e0e4e9"/>
+<rect x="10" y="10" width="160" height="56" rx="8" fill="#868E96"/>
+<text x="12" y="89" font-size="16" font-weight="650">Сірий</text>
+<text x="12" y="111" font-size="12" fill="#4b5563">--gray-6 · #868E96</text>
+</g>
+</g>
+<a href="https://github.com/argyleink/open-props/blob/main/src/props.colors.css"><text x="32" y="531" font-family="system-ui,sans-serif" font-size="11" fill="#4b5563">Токени Open Props ↗</text></a>
+</svg>

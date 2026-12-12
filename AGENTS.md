@@ -101,6 +101,7 @@ Push to `main` triggers `.github/workflows/pages.yml`, which builds `dist/` and 
 - КоГр: colored task groups in the «Сьогодні» and «Завтра» lists.
 - ПаВи: selection panel, the row of visible action icons shown when an item is selected.
 - МеДО: menu of additional options, opened with the three-dot button at the top while an item (for example, a task card) is selected. Separate from the contextual action icons shown for the selection.
+- ПалС: Палітра скорочена.
 
 The prefix «На» always means settings.
 The prefix «Ме» always means menu.

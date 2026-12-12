@@ -523,7 +523,22 @@ function renderAccentPalette(palette, openProps = false) {
 }
 
 function activeAccentColors() {
+function todayGroupColor(id, ink = false) {
+  const color = resolveAccentColorId(id, "tailwind");
+  const accent = ACCENT_COLORS.find(option => option.id === color);
+  const fallback = accentColor(id, ink);
+  if (!accent) return fallback;
+  const fill = `var(--short-group-${accent.tailwind}, ${fallback})`;
+  return ink ? `color-mix(in srgb, var(--short-group-${accent.tailwind}, ${fallback}) var(--short-group-ink-weight, 100%), black)` : fill;
+}
+
   if (document.documentElement.dataset.groupPalette !== "tailwind") {
+  if (document.documentElement.hasAttribute("data-open-props")) {
+    return ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue", "slate"].map(hue => {
+      const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
+      return [id, label];
+    });
+  }
     return ACCENT_COLORS.filter(color => color.openColor);
   }
   return [
@@ -1307,8 +1322,8 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
       wrapper.dataset.groupId = group.id;
       wrapper.classList.toggle("selected", selectedGroupIds.has(group.id));
       wrapper.setAttribute("aria-selected", String(selectedGroupIds.has(group.id)));
-      wrapper.style.setProperty("--group-color", accentColor(group.color));
-      wrapper.style.setProperty("--group-ink", accentColor(group.color, true));
+      wrapper.style.setProperty("--group-color", todayGroupColor(group.color));
+      wrapper.style.setProperty("--group-ink", todayGroupColor(group.color, true));
       const heading = document.createElement("h2");
       heading.className = "today-group-heading";
       const toggle = document.createElement("button");

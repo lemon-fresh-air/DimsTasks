@@ -1599,7 +1599,8 @@ body.project-editor-open .projects-overview { visibility:hidden; }
   & .today-group-heading:has(+ .today-group-tasks[hidden]) { margin-bottom:0; }
   & .task-card { padding:var(--op-gap) var(--op-inset); gap:var(--op-gap); }
   & .task-open { gap:var(--op-tight); }
-  & .toggle { justify-self:center; border-width:var(--op-stroke); border-radius:var(--op-radius-small); }
+  & .toggle { justify-self:center; border-width:var(--op-stroke); }
+  & .toggle:not(.task-card .toggle) { border-radius:var(--op-radius-small); }
   & :is(.main-menu-item,.project-card,.project-setting-row,.settings-row,.global-search-open,.project-attach-row) {
     column-gap:var(--op-gap);
     padding-inline:var(--op-inset);

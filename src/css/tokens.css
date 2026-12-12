@@ -205,3 +205,15 @@ SOFTWARE.
   --shadow-raised:var(--shadow-control),var(--shadow-sheet);
 }
 :root[data-open-props][data-theme="dark"] { --op-depth:32%; }
+:root[data-open-props]:not([data-theme="dark"]) {
+  --short-group-red:#FA5252;
+  --short-group-emerald:#40C057;
+  --short-group-yellow:#FAB005;
+  --short-group-orange:#FD7E14;
+  --short-group-pink:#E64980;
+  --short-group-purple:#BE4BDB;
+  --short-group-lime:#82C91E;
+  --short-group-blue:#228BE6;
+  --short-group-slate:#868E96;
+  --short-group-ink-weight:60%;
+}

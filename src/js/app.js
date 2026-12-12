@@ -1505,13 +1505,13 @@ function todayGroupColorOption(color, name) {
   button.dataset.color = color;
   const swatch = document.createElement("span");
   swatch.className = "today-group-swatch";
-  swatch.style.backgroundColor = accentColor(color);
+  swatch.style.backgroundColor = todayGroupColor(color);
   const existing = findTodayGroupByColor(color);
   const label = document.createElement("span");
   label.textContent = existing?.title || name;
   if (existing) {
     label.className = "today-group-existing-name";
-    label.style.setProperty("--group-color", accentColor(color, true));
+    label.style.setProperty("--group-color", todayGroupColor(color, true));
   }
   button.append(swatch, label);
   return button;
@@ -1543,7 +1543,7 @@ function chooseTodayGroupColor(color) {
     button.dataset.keepId = group.id;
     const swatch = document.createElement("span");
     swatch.className = "today-group-swatch today-group-merge-swatch";
-    swatch.style.backgroundColor = accentColor(group.color);
+    swatch.style.backgroundColor = todayGroupColor(group.color);
     button.append(swatch, group.title || TODAY_GROUP_NAMES.get(group.color));
     return button;
   }));
