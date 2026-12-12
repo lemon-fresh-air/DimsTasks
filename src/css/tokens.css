@@ -204,7 +204,34 @@ SOFTWARE.
   --shadow-sheet:0 3px 5px -2px rgb(0 0 0 / var(--op-depth)),0 7px 14px -5px rgb(0 0 0 / var(--op-depth));
   --shadow-raised:var(--shadow-control),var(--shadow-sheet);
 }
-:root[data-open-props][data-theme="dark"] { --op-depth:32%; }
+:root[data-open-props][data-theme="dark"] {
+  --op-depth:32%;
+  --red-4:#FF8787;
+  --orange-4:#FFA94D;
+  --yellow-4:#FFD43B;
+  --brown-4:#C5A285;
+  --sand-4:#AEA58C;
+  --lime-4:#A9E34B;
+  --green-4:#69DB7C;
+  --teal-4:#38D9A9;
+  --cyan-4:#3BC9DB;
+  --indigo-4:#748FFC;
+  --violet-4:#9775FA;
+  --purple-4:#DA77F2;
+  --pink-4:#F783AC;
+  --stone-4:#D1D6D8;
+  --blue-4:#4DABF7;
+  --gray-4:#CED4DA;
+  --short-group-red:var(--red-4);
+  --short-group-emerald:var(--green-4);
+  --short-group-yellow:var(--yellow-4);
+  --short-group-orange:var(--orange-4);
+  --short-group-pink:var(--pink-4);
+  --short-group-purple:var(--purple-4);
+  --short-group-lime:var(--lime-4);
+  --short-group-blue:var(--blue-4);
+  --short-group-slate:var(--gray-4);
+}
 :root[data-open-props]:not([data-theme="dark"]) {
   --short-group-red:#FA5252;
   --short-group-emerald:#40C057;

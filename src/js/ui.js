@@ -508,20 +508,20 @@ function accentColor(id, ink = false) {
 }
 
 const OPEN_PROPS_LIST_COLORS = new Map([
-  ["red", { label: "Червоний", fill: "#fa5252" }],
-  ["#E05A3A", { label: "Помаранчевий", fill: "#fd7e14" }],
-  ["#D4A017", { label: "Жовтий", fill: "#fab005" }],
-  ["brown", { label: "Коричневий", fill: "#a87c56" }],
-  [SAND_COLOR_ID, { label: "Піщаний", fill: "#867c65" }],
-  ["lime", { label: "Салатовий", fill: "#82c91e" }],
-  ["#2D9E6B", { label: "Зелений", fill: "#40c057" }],
-  ["teal", { label: "Бірюзовий", fill: "#12b886" }],
-  ["cyan", { label: "Блакитний", fill: "#15aabf" }],
-  ["indigo", { label: "Індиго", fill: "#4c6ef5" }],
-  ["#9B59B6", { label: "Фіолетовий", fill: "#7950f2" }],
-  ["purple-tw", { label: "Пурпурний", fill: "#be4bdb" }],
-  ["#E05E87", { label: "Рожевий", fill: "#e64980" }],
-  ["stone", { label: "Кам’яний", fill: "#979b9d" }]
+  ["red", { label: "Червоний", fill: "#fa5252", hue: "red" }],
+  ["#E05A3A", { label: "Помаранчевий", fill: "#fd7e14", hue: "orange" }],
+  ["#D4A017", { label: "Жовтий", fill: "#fab005", hue: "yellow" }],
+  ["brown", { label: "Коричневий", fill: "#a87c56", hue: "brown" }],
+  [SAND_COLOR_ID, { label: "Піщаний", fill: "#867c65", hue: "sand" }],
+  ["lime", { label: "Салатовий", fill: "#82c91e", hue: "lime" }],
+  ["#2D9E6B", { label: "Зелений", fill: "#40c057", hue: "green" }],
+  ["teal", { label: "Бірюзовий", fill: "#12b886", hue: "teal" }],
+  ["cyan", { label: "Блакитний", fill: "#15aabf", hue: "cyan" }],
+  ["indigo", { label: "Індиго", fill: "#4c6ef5", hue: "indigo" }],
+  ["#9B59B6", { label: "Фіолетовий", fill: "#7950f2", hue: "violet" }],
+  ["purple-tw", { label: "Пурпурний", fill: "#be4bdb", hue: "purple" }],
+  ["#E05E87", { label: "Рожевий", fill: "#e64980", hue: "pink" }],
+  ["stone", { label: "Кам’яний", fill: "#979b9d", hue: "stone" }]
 ]);
 
 function listColor(id) {
@@ -536,9 +536,9 @@ function renderAccentPalette(palette, openProps = false) {
   document.documentElement.toggleAttribute("data-open-props", openProps);
   document.querySelector("#accent-palette-select").value = openProps ? "open-props" : palette;
   document.documentElement.dataset.groupPalette = palette;
-  for (const [id, { fill }] of OPEN_PROPS_LIST_COLORS) {
+  for (const [id, { fill, hue }] of OPEN_PROPS_LIST_COLORS) {
     const token = `--open-props-list-${id.replace("#", "")}`;
-    document.documentElement.style.setProperty(token, openProps ? fill : "");
+    document.documentElement.style.setProperty(token, openProps ? `var(--${hue}-4, ${fill})` : "");
   }
   for (const { id } of ACCENT_COLORS) {
     const resolved = resolveAccentColorId(id, palette);
@@ -564,7 +564,7 @@ function activeAccentColors() {
 
 function todayGroupColor(id, ink = false) {
   if (id === SAND_COLOR_ID) {
-    const { fill } = OPEN_PROPS_LIST_COLORS.get(id);
+    const fill = listColor(id);
     return ink ? `color-mix(in srgb, ${fill} var(--short-group-ink-weight, 100%), black)` : fill;
   }
   const color = resolveAccentColorId(id, "tailwind");
@@ -572,7 +572,7 @@ function todayGroupColor(id, ink = false) {
   const fallback = accentColor(id, ink);
   if (!accent) return fallback;
   const fill = `var(--short-group-${accent.tailwind}, ${fallback})`;
-  return ink ? `color-mix(in srgb, var(--short-group-${accent.tailwind}, ${fallback}) var(--short-group-ink-weight, 100%), black)` : fill;
+  return ink ? `color-mix(in srgb, ${fill} var(--short-group-ink-weight, 100%), black)` : fill;
 }
 
 function todayGroupPickerColors() {
