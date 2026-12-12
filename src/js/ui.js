@@ -523,22 +523,7 @@ function renderAccentPalette(palette, openProps = false) {
 }
 
 function activeAccentColors() {
-function todayGroupColor(id, ink = false) {
-  const color = resolveAccentColorId(id, "tailwind");
-  const accent = ACCENT_COLORS.find(option => option.id === color);
-  const fallback = accentColor(id, ink);
-  if (!accent) return fallback;
-  const fill = `var(--short-group-${accent.tailwind}, ${fallback})`;
-  return ink ? `color-mix(in srgb, var(--short-group-${accent.tailwind}, ${fallback}) var(--short-group-ink-weight, 100%), black)` : fill;
-}
-
   if (document.documentElement.dataset.groupPalette !== "tailwind") {
-  if (document.documentElement.hasAttribute("data-open-props")) {
-    return ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue", "slate"].map(hue => {
-      const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
-      return [id, label];
-    });
-  }
     return ACCENT_COLORS.filter(color => color.openColor);
   }
   return [
@@ -548,7 +533,22 @@ function todayGroupColor(id, ink = false) {
     .map(id => ACCENT_COLORS.find(color => color.tailwind === id));
 }
 
+function todayGroupColor(id, ink = false) {
+  const color = resolveAccentColorId(id, "tailwind");
+  const accent = ACCENT_COLORS.find(option => option.id === color);
+  const fallback = accentColor(id, ink);
+  if (!accent) return fallback;
+  const fill = `var(--short-group-${accent.tailwind}, ${fallback})`;
+  return ink ? `color-mix(in srgb, var(--short-group-${accent.tailwind}, ${fallback}) var(--short-group-ink-weight, 100%), black)` : fill;
+}
+
 function todayGroupPickerColors() {
+  if (document.documentElement.hasAttribute("data-open-props")) {
+    return ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue", "slate"].map(hue => {
+      const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
+      return [id, label];
+    });
+  }
   const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
   return activeAccentColors().map(color => [
     color.id, tailwind ? color.tailwindLabel || color.label : TODAY_GROUP_NAMES.get(color.id)
