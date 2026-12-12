@@ -31,7 +31,7 @@ function conversionDestinations(records, sourceId) {
 }
 function validateListConversion(records, sections, { listId, sectionId, destinationId }) {
   const source = records.find(list => list.id === listId);
-  if (source?.kind !== "regular" || isListArchived(source)) throw new Error("Доступні лише активні звичайні списки");
+  if (source?.kind !== "regular" || (!sectionId && isListArchived(source))) throw new Error("Доступні лише активні звичайні списки");
   if (sectionId) {
     const section = sections.find(item => item.id === sectionId && item.listId === listId);
     if (!section) throw new Error("Вихідну секцію не знайдено");
@@ -56,7 +56,8 @@ function matchesListConversion(record, { listId, sectionId }) {
 function listConversionConfirmation(lists, sections, tasks, request) {
   const parent = lists.find(list => list.id === request.listId);
   if (!parent) throw new Error("Вихідний список більше не існує. Відкрийте перетворення знову");
-  if (isListArchived(parent)) throw new Error("Вихідний список в архіві. Відкрийте перетворення знову");
+  const sourceArchived = isListArchived(parent);
+  if (!request.sectionId && sourceArchived) throw new Error("Вихідний список в архіві. Відкрийте перетворення знову");
   const destination = lists.find(list => list.id === request.destinationId);
   if (request.destinationId && !destination) {
     throw new Error("Список-призначення більше не існує. Відкрийте перетворення знову");
@@ -65,7 +66,7 @@ function listConversionConfirmation(lists, sections, tasks, request) {
   const source = validateListConversion(lists, sections, request);
   const titles = [source.title, request.sectionId ? parent.title : null, destination?.title ?? null];
   const taskIds = tasks.filter(task => matchesListConversion(task, request)).map(task => task.id).sort();
-  return { source, titles, taskIds };
+  return { source, titles, taskIds, sourceArchived };
 }
 
 function reorderLists(records, selectedIds, beforeId) {

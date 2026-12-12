@@ -78,8 +78,8 @@ for (const direction of ["section", "list"]) {
     db.records.trash.push(trash);
     const confirm = () => {
       const { lists, sections, tasks } = db.records;
-      const { titles, taskIds } = db.listConversionConfirmation(lists, sections, tasks, request);
-      return { ...request, confirmation: { titles, taskIds } };
+      const { titles, taskIds, sourceArchived } = db.listConversionConfirmation(lists, sections, tasks, request);
+      return { ...request, confirmation: { titles, taskIds, sourceArchived } };
     };
     const unchangedOnReject = async (operation, message) => {
       const before = structuredClone(db.records);
@@ -98,7 +98,7 @@ for (const direction of ["section", "list"]) {
 
     const accepted = confirm();
     (fromSection ? source : target).isListArchived = true;
-    await unchangedOnReject(() => db.convertListPlacement(accepted), /в архіві/);
+    await unchangedOnReject(() => db.convertListPlacement(accepted), fromSection ? /Стан архіву .* змінився/ : /в архіві/);
     (fromSection ? source : target).isListArchived = false;
     await db.taskDb.edit({ ...task, description: "- [x] Пункт", updatedAt: "2027-01-01T01:00:00.000Z" }, task);
     db.abortNextAddIn(fromSection ? "lists" : "sections");
@@ -107,6 +107,7 @@ for (const direction of ["section", "list"]) {
     const placement = await db.convertListPlacement(accepted);
     const destination = fromSection ? db.records.lists.find(list => list.id === placement.listId)
       : db.records.sections.find(section => section.id === placement.sectionId);
+    if (fromSection) assert.equal(destination.isListArchived, false);
     assert.equal(destination.description, metadata.description);
     assert.deepEqual(destination.customFields, metadata.customFields);
     assert.equal(fromSection ? destination.collapsed : destination.isListArchived, undefined);
@@ -136,8 +137,8 @@ for (const direction of ["section", "list"]) {
     db.validateBackupData(db.records);
     const reverse = fromSection ? { listId: placement.listId, destinationId: "target" }
       : { listId: placement.listId, sectionId: placement.sectionId };
-    const { titles, taskIds } = db.listConversionConfirmation(db.records.lists, db.records.sections, db.records.tasks, reverse);
-    const roundTrip = await db.convertListPlacement({ ...reverse, confirmation: { titles, taskIds } });
+    const { titles, taskIds, sourceArchived } = db.listConversionConfirmation(db.records.lists, db.records.sections, db.records.tasks, reverse);
+    const roundTrip = await db.convertListPlacement({ ...reverse, confirmation: { titles, taskIds, sourceArchived } });
     const restored = fromSection ? db.records.sections.find(record => record.id === roundTrip.sectionId)
       : db.records.lists.find(record => record.id === roundTrip.listId);
     assert.equal(restored.description, metadata.description);
@@ -145,3 +146,44 @@ for (const direction of ["section", "list"]) {
     db.validateBackupData(db.records);
   });
 }
+
+test("секція архівованого списку стає архівованим списком", async () => {
+  const db = fixture();
+  db.records.lists.push(db.createList({ id: "archive", title: "Архів", isListArchived: true }));
+  db.records.sections.push(db.createSection({ id: "section", listId: "archive", title: "Черга" }));
+  db.records.tasks.push(db.createTask({ id: "task", listId: "archive", sectionId: "section", title: "Крок" }));
+  const request = { listId: "archive", sectionId: "section" };
+  const { lists, sections, tasks } = db.records;
+  const { titles, taskIds, sourceArchived } = db.listConversionConfirmation(lists, sections, tasks, request);
+  assert.equal(sourceArchived, true);
+  const placement = await db.convertListPlacement({ ...request, confirmation: { titles, taskIds, sourceArchived } });
+  const destination = db.records.lists.find(list => list.id === placement.listId);
+  assert.equal(destination.isListArchived, true);
+  assert.equal(db.records.lists.find(list => list.id === "archive").isListArchived, true);
+  assert.equal(db.records.sections.length, 0);
+  assert.deepEqual([db.records.tasks[0].id, db.records.tasks[0].listId, db.records.tasks[0].sectionId],
+    ["task", destination.id, null]);
+});
+
+test("масовий колір змінює лише вибрані списки", async () => {
+  const db = fixture();
+  db.records.lists.push(
+    db.createList({ id: "one", title: "Один", customFields: { extra: 1 } }),
+    db.createList({ id: "two", title: "Два", isListArchived: true, customFields: { accentColor: "green" } }),
+    db.createList({ id: "other", title: "Інший", customFields: { accentColor: "purple" } })
+  );
+  const ids = new Set(["one", "two"]);
+  const before = structuredClone(db.records);
+  await assert.rejects(() => db.listDb.setAccentColor(new Set(["one", "missing"]), "blue"), /Вибрані списки змінилися/);
+  await assert.rejects(() => db.listDb.setAccentColor(ids, "invalid"), /Виберіть колір/);
+  assert.deepEqual(structuredClone(db.records), before);
+  await db.listDb.setAccentColor(ids, "#3A7BD5");
+  const byId = id => db.records.lists.find(list => list.id === id);
+  assert.deepEqual(byId("one").customFields, { extra: 1, accentColor: "#3A7BD5" });
+  assert.equal(byId("two").customFields.accentColor, "#3A7BD5");
+  assert.equal(byId("two").isListArchived, true);
+  assert.deepEqual(structuredClone(byId("other")), before.lists.find(list => list.id === "other"));
+  await db.listDb.setAccentColor(ids, "");
+  assert.deepEqual(byId("one").customFields, { extra: 1 });
+  assert.deepEqual(byId("two").customFields, {});
+});

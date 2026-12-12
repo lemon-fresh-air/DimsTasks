@@ -574,9 +574,8 @@ function setListGlyph(icon, list, systemClass = "inbox-icon") {
   icon.style.backgroundColor = list?.kind === "regular" ? accentColor(list.customFields?.accentColor) : "";
 }
 
-function renderListColorOptions(list) {
+function renderListColorOptions(picker, selected) {
   const palette = document.documentElement.dataset.groupPalette;
-  const selected = resolveAccentColorId(list.customFields?.accentColor, palette) || "";
   const tailwind = palette === "tailwind";
   const hueOrder = [
     "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
@@ -585,7 +584,6 @@ function renderListColorOptions(list) {
   ];
   const colors = activeAccentColors().sort((a, b) => hueOrder.indexOf(a.tailwind) - hueOrder.indexOf(b.tailwind));
   const options = [{ id: "", label: "Без кольору" }, ...colors];
-  const picker = document.querySelector("#list-color-options");
   delete picker.dataset.pickedColor;
   picker.replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
     const dot = document.createElement("span");

@@ -248,7 +248,7 @@
       <div id="main-menu-selection-toolbar" class="main-menu-selection-toolbar" hidden>
         <button id="main-menu-selection-close" class="toolbar-action" type="button" aria-label="Завершити виділення"><span class="back-icon" aria-hidden="true"></span></button>
         <p id="main-menu-selection-count">Вибрано: 0</p>
-        <button id="list-conversion-more" class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними списками" aria-haspopup="menu" aria-expanded="false" aria-controls="list-conversion-menu" data-conversion-more><span class="selection-more-dots" aria-hidden="true"></span></button><div id="list-conversion-menu" class="task-actions-menu conversion-menu" role="menu" hidden><button type="button" role="menuitem" data-convert-placement="list"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-move"/></svg><span>Перетворити на секцію</span></button></div>
+        <button id="list-conversion-more" class="toolbar-action selection-more-placeholder" type="button" aria-label="Додаткові дії з вибраними списками" aria-haspopup="menu" aria-expanded="false" aria-controls="list-conversion-menu" data-conversion-more><span class="selection-more-dots" aria-hidden="true"></span></button><div id="list-conversion-menu" class="task-actions-menu conversion-menu" role="menu" hidden><button id="list-bulk-color-open" type="button" role="menuitem" aria-haspopup="dialog"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18h1.1a1.6 1.6 0 0 0 1.1-2.7 1.6 1.6 0 0 1 1.1-2.7H17a5 5 0 0 0 5-5A9 9 0 0 0 12 3Z"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="17" cy="10" r="1"/></svg><span>Змінити колір</span></button><button type="button" role="menuitem" data-convert-placement="list"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-move"/></svg><span>Перетворити на секцію</span></button></div>
         <div class="selection-actions" aria-label="Дії з вибраними списками">
           <button id="main-menu-delete-selected" class="toolbar-action destructive" type="button" aria-label="Видалити вибрані списки"><span class="trash-icon" aria-hidden="true"></span></button>
         </div>
@@ -441,7 +441,7 @@
         </div>
       </section>
     </div>
-    <p class="settings-version"><span>Версія 0.42.2 · 12 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.42.3 · 12 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">
@@ -545,7 +545,7 @@
       <input id="list-editor-name" name="name" type="text" maxlength="80" autocomplete="off" required>
       <fieldset class="list-color-field">
         <legend>Колір списку</legend>
-        <div id="list-color-options" class="color-options"></div>
+        <div id="list-color-options" class="color-options list-color-options"></div>
       </fieldset>
       <label class="list-editor-archive-row"><span>Архівований</span><span class="theme-switch"><input id="list-editor-archived" type="checkbox" role="switch"><span aria-hidden="true"></span></span></label>
       <p id="list-editor-error" class="form-error" role="alert" hidden></p>
@@ -810,6 +810,17 @@
       <button class="secondary-action" type="submit" value="cancel" autofocus>Скасувати</button>
       <button class="primary-action" type="submit" value="confirm"></button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="list-bulk-color-dialog" class="project-settings-dialog" aria-labelledby="list-bulk-color-title" aria-describedby="list-bulk-color-count">
+  <header><h3 id="list-bulk-color-title">Змінити колір списків</h3><button id="list-bulk-color-cancel" type="button" autofocus>Скасувати</button></header>
+  <p id="list-bulk-color-count"></p>
+  <form>
+    <div id="list-bulk-color-options" class="color-options list-color-options" role="group" aria-label="Колір списків"></div>
+    <p id="list-bulk-color-choice" aria-live="polite">Виберіть колір</p>
+    <p class="form-error" role="alert" hidden></p>
+    <button class="primary-action" type="submit" disabled>Застосувати</button>
   </form>
 </dialog>
 

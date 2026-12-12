@@ -410,6 +410,20 @@ const listDb = {
   }),
   editMany: (records, originals) => readwriteSnapshot(["lists"], (data, stores) =>
     writeExistingRecords(data.lists, stores.lists, records, originals, "Список більше не існує")),
+  setAccentColor: (ids, color) => readwriteSnapshot(["lists"], (data, stores) => {
+    const selected = data.lists.filter(list => ids.has(list.id) && list.kind === "regular");
+    if (!selected.length || selected.length !== ids.size) throw new Error("Вибрані списки змінилися. Виберіть їх знову");
+    if (color !== "" && !TODAY_GROUP_COLORS.includes(color)) throw new Error("Виберіть колір із палітри");
+    const updatedAt = nowIso();
+    return selected.map(list => {
+      const customFields = { ...list.customFields };
+      if (color) customFields.accentColor = color;
+      else delete customFields.accentColor;
+      const updated = { ...list, customFields, updatedAt };
+      stores.lists.put(updated);
+      return updated;
+    });
+  }),
   deleteAndMoveTasksToInbox: (listId, updatedAt) => transact(["lists", "sections", "tasks"], "readwrite", (_tx, stores) => {
     const taskRequest = stores.tasks.index("by-list").openCursor(IDBKeyRange.only(listId));
     taskRequest.onsuccess = () => {
@@ -469,6 +483,9 @@ function convertListPlacement(request) {
     if (JSON.stringify(confirmation.taskIds) !== JSON.stringify(request.confirmation.taskIds)) {
       throw new Error("Набір завдань для перенесення змінився. Відкрийте перетворення знову");
     }
+    if (confirmation.sourceArchived !== request.confirmation.sourceArchived) {
+      throw new Error("Стан архіву вихідного списку змінився. Відкрийте перетворення знову");
+    }
     const source = confirmation.source;
     const updatedAt = nowIso();
     const content = { title: source.title, description: source.description, customFields: source.customFields || {}, updatedAt };
@@ -476,7 +493,7 @@ function convertListPlacement(request) {
     if (sectionId) {
       const position = Math.max(-1, ...data.lists.filter(list => list.kind === "regular")
         .map(list => Number.isFinite(list.position) ? list.position : -1)) + 1;
-      const list = createList({ ...content, position });
+      const list = createList({ ...content, position, isListArchived: confirmation.sourceArchived });
       stores.lists.add(list);
       stores.sections.delete(sectionId);
       result = { listId: list.id, sectionId: null };

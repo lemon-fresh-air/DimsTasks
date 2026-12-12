@@ -28,6 +28,7 @@ const { openTestApp } = require("./e2e-helper");
         createTask({ id: "m-complete", title: "Виконаний", listId: "source", sectionId: "moving", position: 1,
           status: "completed", completedAt: "2026-01-01T00:00:00.000Z" }),
         createTask({ id: "a-last", title: "Останній", listId: "source", sectionId: "moving", position: 2 }),
+        createTask({ id: "archived-task", title: "Архівне завдання", listId: "archive", sectionId: "archived-section" }),
         createTask({ id: "snapshot", title: "Знімок", listId: "target", sectionId: "existing",
           savedSteps: [{ title: "Крок", description: "", status: "active", listId: "source", sectionId: "moving" }] })
       ];
@@ -65,7 +66,9 @@ const { openTestApp } = require("./e2e-helper");
     };
     const openListInMenu = async id => {
       await page.click("#main-menu-open");
-      if (id === "archive") await page.locator("#main-menu-lists .list-archive-trigger").click();
+      const archiveTrigger = page.locator("#main-menu-lists .list-archive-trigger");
+      if (await listRow(id).getAttribute("data-list-archived") === "true" &&
+          await archiveTrigger.getAttribute("aria-expanded") === "false") await archiveTrigger.click();
       await listRow(id).click();
     };
     const source = await snapshot();
@@ -96,7 +99,8 @@ const { openTestApp } = require("./e2e-helper");
     await openListInMenu("archive");
     await selectSection("archived-section");
     await convert("section");
-    await page.getByText("Щоб перетворити секцію, спочатку поверніть її список з архіву", { exact: true }).waitFor();
+    await confirm.getByRole("heading", { name: /на архівований список/ }).waitFor();
+    await confirm.getByRole("button", { name: "Скасувати" }).click();
     assert.deepEqual(await snapshot(), source);
 
     await openListInMenu("source");
@@ -202,6 +206,17 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(saved.tasks.find(task => task.id === "snapshot").savedSteps[0].sectionId, sectionId);
     assert.equal(saved.settings.find(setting => setting.id === "task-defaults").todayListId, "target");
 
+    await openListInMenu("archive");
+    await selectSection("archived-section");
+    await convert("section");
+    await confirm.getByRole("button", { name: "Перетворити", exact: true }).click();
+    await page.waitForFunction(() => activeList()?.title === "В архіві");
+    const archivedId = await page.evaluate(() => activeListId);
+    await page.reload();
+    await page.waitForFunction(id => lists.some(list => list.id === id && list.isListArchived), archivedId);
+    await openListInMenu(archivedId);
+    await page.locator("#task-list").getByText("Архівне завдання", { exact: true }).waitFor();
+
     await openListInMenu("source");
     await selectSection("empty");
     await convert("section");
@@ -288,8 +303,8 @@ const { openTestApp } = require("./e2e-helper");
 
       const accepted = await page.evaluate(async request => {
         const { lists, sections, tasks } = await appDb.exportAll();
-        const { titles, taskIds } = listConversionConfirmation(lists, sections, tasks, request);
-        return { ...request, confirmation: { titles, taskIds } };
+        const { titles, taskIds, sourceArchived } = listConversionConfirmation(lists, sections, tasks, request);
+        return { ...request, confirmation: { titles, taskIds, sourceArchived } };
       }, request);
       const beforeAbort = await snapshot();
       const aborted = await page.evaluate(async ({ accepted, store }) => {

@@ -216,6 +216,7 @@ function updateDesktopListSelection(container) {
 function updateArchiveListSelection(expanded) {
   if (expanded || !clearArchivedListSelection()) return;
   const desktopLists = document.querySelector("#desktop-nav-lists");
+  syncConversionMenu("list", selectedListIds.size > 0);
   updateMainMenuListSelection(selectedListIds.size);
   updateDesktopListSelection(desktopLists);
   for (const container of [els.mainMenuLists, desktopLists]) {
@@ -227,8 +228,7 @@ function updateArchiveListSelection(expanded) {
 }
 
 function renderListMenu() {
-  syncConversionMenu("list", selectedListIds.size === 1 && conversionDestinations(lists, null)
-    .some(list => selectedListIds.has(list.id)));
+  syncConversionMenu("list", selectedListIds.size > 0);
   const inboxIndex = lists.findIndex(list => list.kind === "inbox");
   const menuLists = lists.slice();
   menuLists.splice(inboxIndex < 0 ? 0 : inboxIndex + 1, 0, todayList);
@@ -865,28 +865,25 @@ for (const trigger of document.querySelectorAll("[data-conversion-more]")) {
     event.stopPropagation();
     closeConversionMenu(trigger, true);
   }, true);
-  menu.querySelector("button").addEventListener("click", async event => {
+  menu.querySelector("[data-convert-placement]").addEventListener("click", async event => {
     closeConversionMenu(trigger, true);
     if (listConversionBusy) return;
     const fromSection = event.currentTarget.dataset.convertPlacement === "section";
     const selectedIds = fromSection ? selectedListSectionIds : selectedListIds;
     if (selectedIds.size !== 1) {
-      if (fromSection) toast("Виділіть одну секцію, щоб перетворити її на список");
+      toast(fromSection ? "Виділіть одну секцію, щоб перетворити її на список"
+        : "Виділіть один список, щоб перетворити його на секцію");
       return;
     }
     const [id] = selectedIds;
     const request = fromSection ? { listId: activeListId, sectionId: id } : { listId: id };
     try {
       const data = await appDb.exportAll();
-      if (fromSection && isListArchived(data.lists.find(list => list.id === request.listId))) {
-        toast("Щоб перетворити секцію, спочатку поверніть її список з архіву");
-        return;
-      }
-      const source = validateListConversion(data.lists, data.sections, request);
       if (fromSection) {
-        confirmListConversion(request, `Перетворити секцію «${source.title}» на список?`, data);
+        confirmListConversion(request, data);
         return;
       }
+      validateListConversion(data.lists, data.sections, request);
       pendingListConversion = { request, data };
       renderListSelectOptions(conversionDestination, conversionDestinations(data.lists, request.listId));
       validateConversionDestination();
@@ -896,6 +893,60 @@ for (const trigger of document.querySelectorAll("[data-conversion-more]")) {
     }
   });
 }
+
+const listBulkColorDialog = document.querySelector("#list-bulk-color-dialog");
+const listBulkColorOptions = document.querySelector("#list-bulk-color-options");
+const listBulkColorApply = listBulkColorDialog.querySelector('[type="submit"]');
+const listBulkColorCancel = document.querySelector("#list-bulk-color-cancel");
+const listBulkColorError = listBulkColorDialog.querySelector(".form-error");
+const listBulkColorChoice = document.querySelector("#list-bulk-color-choice");
+let bulkColorListIds;
+let bulkColorSaving = false;
+
+document.querySelector("#list-bulk-color-open").addEventListener("click", () => {
+  closeConversionMenu(document.querySelector("#list-conversion-more"), true);
+  if (!selectedListIds.size) return;
+  bulkColorListIds = new Set(selectedListIds);
+  renderListColorOptions(listBulkColorOptions);
+  document.querySelector("#list-bulk-color-count").textContent = `Вибрано списків: ${bulkColorListIds.size}`;
+  listBulkColorChoice.textContent = "Виберіть колір";
+  listBulkColorError.hidden = true;
+  listBulkColorApply.disabled = true;
+  syncProjectDialogViewport();
+  listBulkColorDialog.showModal();
+});
+listBulkColorOptions.addEventListener("change", event => {
+  listBulkColorChoice.textContent = event.target.getAttribute("aria-label");
+  listBulkColorError.hidden = true;
+  listBulkColorApply.disabled = bulkColorSaving;
+});
+listBulkColorCancel.addEventListener("click", () => listBulkColorDialog.close());
+listBulkColorDialog.addEventListener("keydown", event => {
+  if (event.key === "Escape") event.stopPropagation();
+});
+listBulkColorDialog.addEventListener("cancel", event => {
+  if (bulkColorSaving) event.preventDefault();
+});
+listBulkColorDialog.querySelector("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const color = listBulkColorOptions.dataset.pickedColor;
+  if (bulkColorSaving || color === undefined) return;
+  bulkColorSaving = listBulkColorApply.disabled = listBulkColorCancel.disabled = true;
+  try {
+    const updated = await listDb.setAccentColor(bulkColorListIds, color);
+    const updatedById = new Map(updated.map(list => [list.id, list]));
+    lists = lists.map(list => updatedById.get(list.id) || list).sort(compareLists);
+    renderListNavigation();
+    renderCurrentTasks();
+    listBulkColorDialog.close();
+    toast("Колір вибраних списків збережено");
+  } catch (error) {
+    listBulkColorError.textContent = error instanceof DOMException ? "Не вдалося зберегти колір. Спробуйте ще раз." : error.message;
+    listBulkColorError.hidden = false;
+  } finally {
+    bulkColorSaving = listBulkColorApply.disabled = listBulkColorCancel.disabled = false;
+  }
+});
 
 function validateConversionDestination() {
   const request = { ...pendingListConversion.request, destinationId: conversionDestination.value };
@@ -918,12 +969,16 @@ conversionPicker.querySelector("form").addEventListener("submit", event => {
   const source = data.lists.find(list => list.id === request.listId);
   const destination = data.lists.find(list => list.id === request.destinationId);
   conversionPicker.close();
-  confirmListConversion(request, `Перетворити список «${source.title}» на секцію списку «${destination.title}»?`, data);
+  confirmListConversion(request, data, `Перетворити список «${source.title}» на секцію списку «${destination.title}»?`);
 });
 
-function confirmListConversion(request, question, data) {
-  const { titles, taskIds } = listConversionConfirmation(data.lists, data.sections, data.tasks, request);
-  request = { ...request, confirmation: { titles, taskIds } };
+function confirmListConversion(request, data, question) {
+  const { source, titles, taskIds, sourceArchived } = listConversionConfirmation(data.lists, data.sections, data.tasks, request);
+  if (request.sectionId) {
+    const listType = sourceArchived ? "архівований список" : "список";
+    question = `Перетворити секцію «${source.title}» на ${listType}?`;
+  }
+  request = { ...request, confirmation: { titles, taskIds, sourceArchived } };
   confirmEditorSave(`${question} Завдань буде перенесено: ${taskIds.length}.`, async () => {
     if (listConversionBusy) return;
     listConversionBusy = true;
@@ -1118,7 +1173,9 @@ function openListEditor() {
   cancelAnimationFrame(listEditorOpenFrame);
   els.listEditorName.value = displayListTitle(list);
   els.listEditorArchived.checked = isListArchived(list);
-  renderListColorOptions(list);
+  const palette = document.documentElement.dataset.groupPalette;
+  const selectedColor = resolveAccentColorId(list.customFields?.accentColor, palette) || "";
+  renderListColorOptions(document.querySelector("#list-color-options"), selectedColor);
   els.listDeleteOpen.hidden = false;
   els.listDeleteConfirm.hidden = true;
   showListEditorError();
