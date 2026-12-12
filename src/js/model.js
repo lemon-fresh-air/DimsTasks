@@ -527,7 +527,9 @@ function resolveAccentColorId(id, palette) {
   return LEGACY_ACCENT_IDS.get(id) || ACCENT_COLORS.find(color => color.tailwind === id)?.id || id;
 }
 
+const SAND_COLOR_ID = "sand";
 const TODAY_GROUP_COLORS = [
+  SAND_COLOR_ID,
   ...ACCENT_COLORS.map(color => color.id),
   ...LEGACY_ACCENT_IDS.keys(),
   ...ACCENT_COLORS.filter(color => color.openColor).map(color => color.tailwind)
@@ -539,7 +541,7 @@ const TODAY_GROUP_NAMES = new Map([
   ["amber", "Бурштинова"], ["green-tw", "Зелена"], ["teal", "Бірюзова"],
   ["cyan", "Блакитна"], ["sky", "Небесна"], ["indigo", "Індиго"],
   ["purple-tw", "Пурпурна"], ["fuchsia", "Фуксія"], ["rose", "Трояндова"],
-  ["stone", "Кам'яна"], ["taupe", "Коричнево-сіра"]
+  ["stone", "Кам'яна"], ["taupe", "Коричнево-сіра"], [SAND_COLOR_ID, "Піщана"]
 ]);
 for (const id of TODAY_GROUP_COLORS) {
   if (!TODAY_GROUP_NAMES.has(id)) TODAY_GROUP_NAMES.set(id, TODAY_GROUP_NAMES.get(resolveAccentColorId(id, "tailwind")));

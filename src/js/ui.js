@@ -507,10 +507,39 @@ function accentColor(id, ink = false) {
   return `var(--accent-color-${color.id.replace("#", "")}${suffix}, ${fallback})`;
 }
 
+const OPEN_PROPS_LIST_COLORS = new Map([
+  ["red", { label: "Червоний", fill: "#fa5252" }],
+  ["#E05A3A", { label: "Помаранчевий", fill: "#fd7e14" }],
+  ["#D4A017", { label: "Жовтий", fill: "#fab005" }],
+  ["brown", { label: "Коричневий", fill: "#a87c56" }],
+  [SAND_COLOR_ID, { label: "Піщаний", fill: "#867c65" }],
+  ["lime", { label: "Салатовий", fill: "#82c91e" }],
+  ["#2D9E6B", { label: "Зелений", fill: "#40c057" }],
+  ["teal", { label: "Бірюзовий", fill: "#12b886" }],
+  ["cyan", { label: "Блакитний", fill: "#15aabf" }],
+  ["indigo", { label: "Індиго", fill: "#4c6ef5" }],
+  ["#9B59B6", { label: "Фіолетовий", fill: "#7950f2" }],
+  ["purple-tw", { label: "Пурпурний", fill: "#be4bdb" }],
+  ["#E05E87", { label: "Рожевий", fill: "#e64980" }],
+  ["stone", { label: "Кам’яний", fill: "#979b9d" }]
+]);
+
+function listColor(id) {
+  const resolved = resolveAccentColorId(id, "open-color");
+  const color = OPEN_PROPS_LIST_COLORS.get(resolved);
+  if (!color) return accentColor(id);
+  const fallback = ACCENT_COLORS.some(option => option.id === resolved) ? accentColor(id) : color.fill;
+  return `var(--open-props-list-${resolved.replace("#", "")}, ${fallback})`;
+}
+
 function renderAccentPalette(palette, openProps = false) {
   document.documentElement.toggleAttribute("data-open-props", openProps);
   document.querySelector("#accent-palette-select").value = openProps ? "open-props" : palette;
   document.documentElement.dataset.groupPalette = palette;
+  for (const [id, { fill }] of OPEN_PROPS_LIST_COLORS) {
+    const token = `--open-props-list-${id.replace("#", "")}`;
+    document.documentElement.style.setProperty(token, openProps ? fill : "");
+  }
   for (const { id } of ACCENT_COLORS) {
     const resolved = resolveAccentColorId(id, palette);
     const { openColor, tailwind } = ACCENT_COLORS.find(color => color.id === resolved);
@@ -534,6 +563,10 @@ function activeAccentColors() {
 }
 
 function todayGroupColor(id, ink = false) {
+  if (id === SAND_COLOR_ID) {
+    const { fill } = OPEN_PROPS_LIST_COLORS.get(id);
+    return ink ? `color-mix(in srgb, ${fill} var(--short-group-ink-weight, 100%), black)` : fill;
+  }
   const color = resolveAccentColorId(id, "tailwind");
   const accent = ACCENT_COLORS.find(option => option.id === color);
   const fallback = accentColor(id, ink);
@@ -544,10 +577,11 @@ function todayGroupColor(id, ink = false) {
 
 function todayGroupPickerColors() {
   if (document.documentElement.hasAttribute("data-open-props")) {
-    return ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue", "slate"].map(hue => {
+    const colors = ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue"].map(hue => {
       const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
       return [id, label];
     });
+    return [...colors, [SAND_COLOR_ID, OPEN_PROPS_LIST_COLORS.get(SAND_COLOR_ID).label]];
   }
   const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
   return activeAccentColors().map(color => [
@@ -587,10 +621,10 @@ function renderInterfaceAccent(value) {
 
 function setListGlyph(icon, list, systemClass = "inbox-icon") {
   icon.className = list?.kind === "regular" ? "list-color-dot" : systemClass;
-  icon.style.backgroundColor = list?.kind === "regular" ? accentColor(list.customFields?.accentColor) : "";
+  icon.style.backgroundColor = list?.kind === "regular" ? listColor(list.customFields?.accentColor) : "";
 }
 
-function renderListColorOptions(picker, selected) {
+function renderListColorOptions(picker, currentColor, { listSettings = false } = {}) {
   const palette = document.documentElement.dataset.groupPalette;
   const tailwind = palette === "tailwind";
   const hueOrder = [
@@ -599,12 +633,26 @@ function renderListColorOptions(picker, selected) {
     "slate", "stone", "taupe"
   ];
   const colors = activeAccentColors().sort((a, b) => hueOrder.indexOf(a.tailwind) - hueOrder.indexOf(b.tailwind));
-  const options = [{ id: "", label: "Без кольору" }, ...colors];
+  const expanded = listSettings && document.documentElement.hasAttribute("data-open-props");
+  let selected = listSettings ? resolveAccentColorId(currentColor, palette) || "" : undefined;
+  const options = [{ id: "", label: "Без кольору" }];
+  if (expanded) {
+    selected = resolveAccentColorId(currentColor, "open-color") || "";
+    for (const [id, { label }] of OPEN_PROPS_LIST_COLORS) options.push({ id, label });
+    if (selected && !OPEN_PROPS_LIST_COLORS.has(selected)) {
+      const previous = ACCENT_COLORS.find(color => color.id === resolveAccentColorId(currentColor, "tailwind"));
+      const label = (tailwind && previous?.tailwindLabel) || previous?.label;
+      selected = currentColor;
+      options.push({ id: currentColor, label: label ? `Поточний колір: ${label}` : "Поточний колір" });
+    }
+  } else {
+    options.push(...colors);
+  }
   delete picker.dataset.pickedColor;
   picker.replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
     const dot = document.createElement("span");
     dot.className = "list-color-dot";
-    if (id) dot.style.backgroundColor = accentColor(id);
+    if (id) dot.style.backgroundColor = expanded ? listColor(id) : accentColor(id);
     const option = createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
     const input = option.querySelector("input");
     const rememberChoice = () => { picker.dataset.pickedColor = id; };

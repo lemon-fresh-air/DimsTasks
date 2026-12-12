@@ -230,3 +230,18 @@ test("Tailwind-only colors survive day-plan validation and normalization alongsi
   assert.deepEqual(plain(m.normalizeTodayGroups(layout, tasks, date).groups.map(group => group.color)),
     ["red", "lime", "#2D9E6B"]);
 });
+
+test("sand can be assigned and recolored independently of existing gray in both day plans", () => {
+  for (const date of ["2026-12-12", "2026-12-13"]) {
+    const gray = m.createTodayGroup(null, tasks, date, "#607D8B", ["a"], "gray");
+    const assigned = m.createTodayGroup(gray, tasks, date, "sand", ["b"], "new");
+    const blue = m.createTodayGroup(gray, tasks, date, "#3A7BD5", ["b"], "new");
+    const recolored = m.recolorTodayGroup(blue, tasks, date, "new", "sand");
+    for (const plan of [assigned, recolored]) {
+      assert.equal(m.isValidTodayLayoutShape(plan), true);
+      const groups = m.normalizeTodayGroups(plan, tasks, date).groups;
+      assert.deepEqual(plain(groups.map(group => [group.id, group.color])),
+        [["gray", "#607D8B"], ["new", "sand"]]);
+    }
+  }
+});

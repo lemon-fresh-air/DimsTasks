@@ -23,6 +23,45 @@ const { assignProjectsToOverviewSection } = vm.runInContext("({ assignProjectsTo
 const file = (value, name) => ({ name, text: async () => JSON.stringify(value) });
 const stamp = "2026-01-01T00:00:00.000Z";
 const base = id => ({ id, entityVersion: 1, createdAt: stamp, updatedAt: stamp, customFields: {} });
+test("list and day-plan accent IDs survive backup export and import", async () => {
+  const colors = ["brown", "sand", "blue"];
+  const data = {
+    lists: [
+      { ...base("inbox"), title: "Нові", kind: "inbox", isListArchived: false, position: 0 },
+      ...colors.map((accentColor, position) => ({
+        ...base(accentColor), title: accentColor, kind: "regular", isListArchived: false, position: position + 1,
+        customFields: { accentColor }
+      }))
+    ],
+    sections: [], projects: [], tasks: [], settings: [], trash: []
+  };
+  const isolated = vm.createContext({
+    ...context, appDb: { exportAll: async () => data }
+  });
+  const plans = vm.runInContext(`${model}\n${importExport}\n
+    [backupLocalDate(), nextLocalDate()].map(date => {
+      const records = ["gray", "sand"].map(id => createTask({ id: id + date, title: id, dueDate: date }));
+      const gray = createTodayGroup(null, records, date, "#607D8B", [records[0].id], "gray");
+      const plan = createTodayGroup(gray, records, date, "sand", [records[1].id], "sand");
+      return { records, plan };
+    })
+  `, isolated);
+  for (const { records, plan } of plans) {
+    data.tasks.push(...records);
+    data.settings.push({ ...base(`day-plan:${plan.date}`), ...plan });
+  }
+  const restored = await vm.runInContext(
+    "prepareBackup().then(({ blob }) => parseBackup(blob))", isolated
+  );
+  assert.deepEqual(Array.from(restored.lists.filter(list => list.kind === "regular"),
+    list => list.customFields.accentColor), colors);
+  const restoredPlans = restored.settings.filter(record => record.id.startsWith("day-plan:"));
+  assert.equal(restoredPlans.length, 2);
+  for (const plan of restoredPlans) {
+    assert.deepEqual(Array.from(plan.groups, group => group.color), ["#607D8B", "sand"]);
+  }
+});
+
 test("overview section assignments are exclusive, support moving to the root, and expand the target", () => {
   const one = { id: "one", title: "Один", collapsed: false, projectIds: ["a", "b"] };
   const two = { id: "two", title: "Два", collapsed: true, projectIds: ["c"] };

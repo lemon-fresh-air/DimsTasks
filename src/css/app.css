@@ -405,6 +405,10 @@ h1 { font-size:clamp(2.25rem,9vw,3.4rem); line-height:1; letter-spacing:-.05em; 
 .color-options input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; }
 .color-options input:checked + span { outline:2px solid currentColor; outline-offset:4px; }
 .color-options input:focus-visible + span { outline:2px solid var(--accent); outline-offset:6px; }
+:root[data-open-props] #list-color-options { grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); }
+:root[data-open-props] #list-color-options label { inline-size:44px; block-size:44px; }
+:root[data-open-props] #list-color-options input:checked + span { outline:2px solid var(--text); outline-offset:4px; }
+:root[data-open-props] #list-color-options input:focus-visible + span { box-shadow:0 0 0 8px var(--accent); }
 .list-menu-icon { width:21px; height:21px; justify-self:center; border:2px solid currentColor; border-radius:5px; position:relative; }
 .list-menu-icon::before,.list-menu-icon::after { content:""; position:absolute; left:4px; right:4px; border-top:2px solid currentColor; }
 .list-menu-icon::before { top:6px; }

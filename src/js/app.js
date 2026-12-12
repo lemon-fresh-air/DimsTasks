@@ -1173,9 +1173,7 @@ function openListEditor() {
   cancelAnimationFrame(listEditorOpenFrame);
   els.listEditorName.value = displayListTitle(list);
   els.listEditorArchived.checked = isListArchived(list);
-  const palette = document.documentElement.dataset.groupPalette;
-  const selectedColor = resolveAccentColorId(list.customFields?.accentColor, palette) || "";
-  renderListColorOptions(document.querySelector("#list-color-options"), selectedColor);
+  renderListColorOptions(document.querySelector("#list-color-options"), list.customFields?.accentColor, { listSettings: true });
   els.listDeleteOpen.hidden = false;
   els.listDeleteConfirm.hidden = true;
   showListEditorError();
@@ -1225,7 +1223,7 @@ async function saveActiveListName(event, { fromHistory = false } = {}) {
   const isArchived = els.listEditorArchived.checked;
   const color = document.querySelector("#list-color-options").dataset.pickedColor;
   const customFields = { ...list.customFields };
-  if (TODAY_GROUP_COLORS.includes(color)) customFields.accentColor = color;
+  if (TODAY_GROUP_COLORS.includes(color) || OPEN_PROPS_LIST_COLORS.has(color)) customFields.accentColor = color;
   else if (color === "") delete customFields.accentColor;
   const updated = { ...list, title, customFields, isListArchived: isArchived, updatedAt: new Date().toISOString() };
   try {
