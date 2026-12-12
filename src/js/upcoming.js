@@ -5,7 +5,7 @@ let upcomingCalendarMonth = null;
 let upcomingReturnFocus = null;
 let upcomingWeekAnimation = null;
 let upcomingHeightAnimation = null;
-let upcomingScrollTimer = null;
+let finishUpcomingScroll = null;
 let upcomingProgrammaticScroll = false;
 let upcomingScrollRestore = null;
 let upcomingExpanded = false;
@@ -86,7 +86,7 @@ function renderUpcomingWeek(previousDate = null) {
   upcomingWeekAnimation?.();
   const shouldSlide = previousDate && previousDate !== upcomingDate
     && upcoming.week.firstElementChild?.dataset.date !== localDateValue(first)
-    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    && !motionReduced.matches;
   const previous = shouldSlide ? upcoming.week.cloneNode(true) : null;
   const oldHeight = upcoming.week.offsetHeight;
   const oldScroll = upcoming.week.scrollTop;
@@ -184,11 +184,30 @@ function renderUpcomingFeed() {
 function scrollUpcomingToDate(value, animate) {
   const day = [...upcoming.feed.querySelectorAll(".upcoming-feed-day")].find(item => item.dataset.date === value);
   if (!day) return;
-  upcomingProgrammaticScroll = true;
-  clearTimeout(upcomingScrollTimer);
-  const top = day.offsetTop - upcoming.feed.offsetTop;
-  upcoming.feed.scrollTo({ top, behavior: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
-  upcomingScrollTimer = setTimeout(() => { upcomingProgrammaticScroll = false; }, animate ? 700 : 0);
+  finishUpcomingScroll?.();
+  const feed = upcoming.feed;
+  const top = day.offsetTop - feed.offsetTop;
+  const smooth = animate && !motionReduced.matches && Math.abs(feed.scrollTop - top) > 1;
+  upcomingProgrammaticScroll = smooth;
+  feed.scrollTo({ top, behavior: smooth ? "smooth" : "instant" });
+  if (!smooth) return;
+  // Native smooth scrolling has no fixed duration. Fall back after scroll events stop.
+  let timer;
+  const idle = () => {
+    clearTimeout(timer);
+    timer = setTimeout(finish, motionOptions("navigation").duration);
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    feed.removeEventListener("scroll", idle);
+    feed.removeEventListener("scrollend", finish);
+    upcomingProgrammaticScroll = false;
+    finishUpcomingScroll = null;
+  };
+  finishUpcomingScroll = finish;
+  feed.addEventListener("scroll", idle);
+  feed.addEventListener("scrollend", finish);
+  idle();
 }
 function selectUpcomingDate(value, { animate = true } = {}) {
   const previousDate = upcomingDate;
@@ -199,9 +218,9 @@ function selectUpcomingDate(value, { animate = true } = {}) {
   renderUpcomingWeek(animate ? previousDate : null);
   if (!alreadyRendered) {
     renderUpcomingFeed();
-    if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (animate && !motionReduced.matches)
       upcoming.feed.animate([{ opacity: .55, transform: "translateY(12px)" }, { opacity: 1, transform: "translateY(0)" }],
-        { duration: 280, easing: "cubic-bezier(.22,1,.36,1)" });
+        motionOptions("reflow", "ease-swipe"));
   }
   scrollUpcomingToDate(value, animate && alreadyRendered);
 }
@@ -276,7 +295,7 @@ function setUpcomingExpanded(expanded) {
   const oldHeight = viewport.getBoundingClientRect().height;
   upcomingHeightAnimation?.();
   upcomingWeekAnimation?.();
-  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches && oldHeight > 0;
+  const animate = !motionReduced.matches && oldHeight > 0;
   const previous = animate && !expanded ? upcoming.week.cloneNode(true) : null;
   const oldScroll = upcoming.week.scrollTop;
   upcomingExpanded = expanded;
@@ -297,13 +316,16 @@ function setUpcomingExpanded(expanded) {
     previous.scrollTop = oldScroll;
   }
   const animation = viewport.animate([{ height: `${oldHeight}px` }, { height: `${height}px` }],
-    { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
+    motionOptions("expand", "ease-swipe"));
   upcomingHeightAnimation = () => {
     animation.cancel();
     previous?.remove();
     upcomingHeightAnimation = null;
   };
-  animation.addEventListener("finish", upcomingHeightAnimation, { once: true });
+  const cleanup = upcomingHeightAnimation;
+  waitForMotion(animation).then(() => {
+    if (upcomingHeightAnimation === cleanup) cleanup();
+  });
 }
 let upcomingExpandPointer = null;
 let upcomingExpandDragged = false;
@@ -446,7 +468,7 @@ let upcomingTaskGesture = null;
 let upcomingSuppressTaskClick = false;
 function moveUpcomingGhost(gesture, x, y) {
   if (!gesture.ghost) return;
-  const follow = gesture.reducedMotion ? 1 : .42;
+  const follow = motionReduced.matches ? 1 : .42;
   gesture.previewX += (x - gesture.x - gesture.previewX) * follow;
   gesture.previewY += (y - gesture.y - gesture.previewY) * follow;
   gesture.ghost.style.transform = `translate3d(${gesture.previewX}px,${gesture.previewY}px,0)`;
@@ -458,12 +480,12 @@ async function finishUpcomingGhost(gesture, destination) {
     || gesture.source.getBoundingClientRect();
   const x = rect.left - gesture.sourceRect.left;
   const y = rect.top - gesture.sourceRect.top;
-  if (!gesture.reducedMotion) {
+  if (!motionReduced.matches) {
     const animation = gesture.ghost.animate([
       { transform: gesture.ghost.style.transform, opacity: .94 },
       { transform: `translate3d(${x}px,${y}px,0) scale(.97)`, opacity: 0 }
-    ], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
-    await animation.finished.catch(() => {});
+    ], motionOptions("reorder", "ease-reorder"));
+    await waitForMotion(animation);
   }
   gesture.ghost.remove();
 
@@ -548,7 +570,6 @@ window.addEventListener("pointermove", event => {
     gesture.ids = selectedTaskIds.has(gesture.taskId) ? new Set(selectedTaskIds) : new Set([gesture.taskId]);
     gesture.source = source;
     gesture.sourceRect = source.getBoundingClientRect();
-    gesture.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     gesture.previewX = 0;
     gesture.previewY = 0;
     const day = source.parentElement;

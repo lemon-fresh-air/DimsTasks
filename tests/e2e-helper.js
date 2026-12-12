@@ -15,6 +15,7 @@ async function openTestApp({ executablePath = chrome, initScript } = {}) {
   });
   if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
+  if (process.env.DIMSTASKS_MOTION) await page.emulateMedia({ reducedMotion: process.env.DIMSTASKS_MOTION });
   const errors = [];
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));

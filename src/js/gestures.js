@@ -50,14 +50,14 @@ function enableKeyboardReorder({ container, items, idOf, selectedIds, reorder })
       const positions = new Map(ordered.map(item => [idOf(item), item.getBoundingClientRect().top]));
       let animated = false;
       function animatePositions() {
-        if (animated || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        if (animated || motionReduced.matches) return;
         let moved = false;
         for (const item of items()) {
           const top = positions.get(idOf(item));
           if (top === undefined) continue;
           const delta = top - item.getBoundingClientRect().top;
           if (Math.abs(delta) > 1) {
-            item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+            item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("reorder", "ease-reorder"));
             moved = true;
           }
         }
@@ -81,12 +81,12 @@ function enableListReordering({ container = els.mainMenuLists, onReorder, isSele
   }
 
   function animatePositions(previous) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (motionReduced.matches) return;
     for (const item of container.querySelectorAll("[data-list-id]")) {
       const top = previous.get(item.dataset.listId);
       if (top === undefined) continue;
       const delta = top - item.getBoundingClientRect().top;
-      if (Math.abs(delta) > 1) item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+      if (Math.abs(delta) > 1) item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("reorder", "ease-reorder"));
     }
   }
 
@@ -99,7 +99,7 @@ function enableListReordering({ container = els.mainMenuLists, onReorder, isSele
 
   function renderPreview() {
     if (!gesture?.dragging) return;
-    const follow = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : .42;
+    const follow = motionReduced.matches ? 1 : .42;
     gesture.currentX += (gesture.targetX - gesture.currentX) * follow;
     gesture.currentY += (gesture.targetY - gesture.currentY) * follow;
     gesture.preview.style.transform = `translate3d(${gesture.currentX}px,${gesture.currentY}px,0)`;
@@ -243,12 +243,12 @@ function captureRows(dragContainer) {
 }
 
 function animateRows(previous, dragContainer) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (motionReduced.matches) return;
   for (const row of dragContainer.children) {
     const top = previous.get(row.dataset.groupId ? `group:${row.dataset.groupId}` : `task:${row.dataset.id}`);
     if (top === undefined) continue;
     const delta = top - row.getBoundingClientRect().top;
-    if (Math.abs(delta) > 1) row.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (Math.abs(delta) > 1) row.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("reorder", "ease-reorder"));
   }
 }
 
@@ -256,9 +256,37 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
   let gesture = null;
   const maxReveal = 112;
   const deleteThreshold = 72;
-  const settleDuration = 260;
-  const todayDuration = 640;
-  const deleteDuration = 340;
+  const returns = new WeakMap();
+  function settle(row, card) {
+    row.classList.remove("swiping", "swiping-today", "lifted");
+    row.classList.add("settling");
+    card.style.removeProperty("transform");
+    const finish = () => {
+      if (returns.get(row) !== finish) return;
+      returns.delete(row);
+      row.classList.remove("settling");
+    };
+    returns.set(row, finish);
+    afterMotion(card, ["transform"], finish);
+  }
+
+  function commitSwipe(row, card, dx, today) {
+    const id = row.dataset.id;
+    const state = today ? "adding-today" : "deleting";
+    row.style.setProperty("--swipe-release-start", dx + "px");
+    row.classList.remove("swiping");
+    row.classList.add(state);
+    row.dataset.swiped = "true";
+    afterMotion(card, [today ? "swipe-today-return" : "swipe-delete-out"], async () => {
+      try {
+        await (today ? onAddToday(id) : onDelete(id));
+      } finally {
+        row.classList.remove(state, "swiping-today");
+        row.style.removeProperty("--swipe-release-start");
+        card.style.removeProperty("transform");
+      }
+    });
+  }
   let momentumFrame = null;
 
   container.addEventListener("pointerdown", event => {
@@ -273,11 +301,13 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
     cancelAnimationFrame(momentumFrame);
     const row = card.closest(".swipe-row");
     if (!row || !row.dataset.id) return;
+    if (row.matches(".adding-today,.deleting")) return;
+    returns.delete(row);
+    row.classList.remove("settling");
     gesture = { row, card, dragContainer: row.parentElement, id: row.dataset.id, pointerId: event.pointerId, pointerType: event.pointerType, canDrag: isSelectionMode() && canDragRow(row), startX: event.clientX, startY: event.clientY, lastY: event.clientY, dx: 0, horizontal: false, scrolling: false, longPress: false, dragging: false };
     if (swipeOnly) return;
     if (!gesture.canDrag) row.classList.add("pressing");
     card.setPointerCapture(event.pointerId);
-    row.classList.remove("settling");
     if (event.pointerType === "mouse" && gesture.canDrag) {
       gesture.longPress = true;
     }
@@ -360,7 +390,7 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
 
   function renderPreview() {
     if (!gesture?.dragging) return;
-    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reducedMotion = motionReduced.matches;
     const follow = reducedMotion ? 1 : .42;
     gesture.currentX += (gesture.targetX - gesture.currentX) * follow;
     gesture.currentY += (gesture.targetY - gesture.currentY) * follow;
@@ -528,11 +558,12 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
     clearTimeout(longPressTimer);
     if (swipeOnly && !horizontal) return;
     row?.classList.remove("lifted", "pressing");
-    if (scrolling && Math.abs(scrollVelocity || 0) > .08) {
+    if (!motionReduced.matches && scrolling && Math.abs(scrollVelocity || 0) > .08) {
       const scrollContainer = container.closest(".project-screen");
       let velocity = scrollVelocity;
       let lastTime = performance.now();
       const coast = now => {
+        if (motionReduced.matches) return;
         const elapsed = Math.min(now - lastTime, 32);
         lastTime = now;
         if (scrollContainer) scrollContainer.scrollBy(0, velocity * elapsed);
@@ -544,35 +575,10 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
     }
     if (longPress || scrolling) return;
     if (!isSelectionMode() && horizontal && dx >= deleteThreshold && canAddToday(row.dataset.id)) {
-      row.style.setProperty("--swipe-release-start", `${dx}px`);
-      row.classList.remove("swiping");
-      row.classList.add("adding-today");
-      row.dataset.swiped = "true";
-      setTimeout(async () => {
-        try { await onAddToday(row.dataset.id); }
-        finally {
-          if (!row.isConnected) return;
-          row.classList.remove("adding-today", "swiping-today");
-          row.classList.add("settling");
-          card.style.transform = "translateX(0)";
-          setTimeout(() => row.classList.remove("settling"), settleDuration);
-        }
-      }, todayDuration);
-      return;
-    }
-    if (!isSelectionMode() && horizontal && dx <= -deleteThreshold) {
-      row.style.setProperty("--swipe-release-start", `${dx}px`);
-      row.classList.remove("swiping");
-      row.classList.add("deleting");
-      row.dataset.swiped = "true";
-      setTimeout(() => onDelete(row.dataset.id), deleteDuration);
-      return;
-    }
-    row.classList.remove("swiping");
-    row.classList.remove("swiping-today");
-    row.classList.add("settling");
-    card.style.transform = "translateX(0)";
-    setTimeout(() => row.classList.remove("settling"), settleDuration);
+      commitSwipe(row, card, dx, true);
+    } else if (!isSelectionMode() && horizontal && dx <= -deleteThreshold) {
+      commitSwipe(row, card, dx, false);
+    } else if (horizontal) settle(row, card);
   };
 
   const cancelGesture = event => {
@@ -592,15 +598,14 @@ function enableTaskGestures({ container = els.list, onDelete, onAddToday, canAdd
       if (sectionDrag || dayGroupDrag) container.classList.remove("dragging");
       return;
     }
-    row.classList.remove("swiping");
-    row.classList.remove("swiping-today");
-    row.classList.add("settling");
-    card.style.transform = "translateX(0)";
-    setTimeout(() => row.classList.remove("settling"), settleDuration);
+    settle(row, card);
   };
 
   pointerTarget.addEventListener("pointerup", finishGesture);
   pointerTarget.addEventListener("pointercancel", cancelGesture);
+  container.addEventListener("lostpointercapture", event => {
+    if (gesture?.card === event.target && !gesture.dragging) cancelGesture(event);
+  });
   if (swipeOnly) return;
   enableKeyboardReorder({ container,
     items: () => {
@@ -651,19 +656,19 @@ function enableGroupReordering({ container, isSelected, onSelect, onReorder,
   }
 
   function animatePositions(previous) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (motionReduced.matches) return;
     for (const [item, top] of previous) {
       const delta = top - item.getBoundingClientRect().top;
       if (Math.abs(delta) > 1) item.animate(
         [{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }],
-        { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" }
+        motionOptions("reflow", "ease-reorder")
       );
     }
   }
 
   function renderPreview() {
     if (!gesture?.dragging) return;
-    const follow = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : .34;
+    const follow = motionReduced.matches ? 1 : .34;
     gesture.currentX += (gesture.targetX - gesture.currentX) * follow;
     gesture.currentY += (gesture.targetY - gesture.currentY) * follow;
     gesture.preview.style.transform = `translate3d(${gesture.currentX}px,${gesture.currentY}px,0)`;
@@ -830,7 +835,7 @@ function enableProjectCardReorder({ container, isSelectionMode, isSelected, onLo
 
   function renderPreview() {
     if (!gesture?.dragging) return;
-    const follow = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : .42;
+    const follow = motionReduced.matches ? 1 : .42;
     gesture.currentX += (gesture.targetX - gesture.currentX) * follow;
     gesture.currentY += (gesture.targetY - gesture.currentY) * follow;
     gesture.preview.style.transform = `translate3d(${gesture.currentX}px,${gesture.currentY}px,0)`;

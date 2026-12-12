@@ -1,5 +1,5 @@
 :root {
-  --marker-dot-size:12px; color-scheme:light; --bg:#f6f5f3; --surface:#fff; --text:#111111; --muted:#6f6f72; --line:#e5e5e7; --accent:#3d5268; --on-accent:#fff; --success:#219653; --date:#178b40; --date-past:#737373; --date-tomorrow:#b7791f; --date-future:#45474b; --danger:#d92d20; --overlay:rgba(20,20,20,.5); --selected:#edf2f7; --control:#f7f7f8; --control-strong:#ececef; --control-disabled:#efefec; --control-disabled-text:#555; --toggle-border:#aaa; --toast-action:#9fc4ff; --shadow-control:0 2px 9px -4px rgb(20 24 32 / 22%); --shadow-sheet:0 6px 22px -6px rgb(20 24 32 / 24%); --shadow-raised:0 9px 26px -6px rgb(20 24 32 / 30%); --shadow-drag-filter:0 6px 10px rgb(20 24 32 / 22%); --ease-swipe:cubic-bezier(.22,1,.36,1); --ease-complete:cubic-bezier(.22,1,.36,1); --radius:22px; --task-card-min-height:60px; }
+  --marker-dot-size:12px; color-scheme:light; --bg:#f6f5f3; --surface:#fff; --text:#111111; --muted:#6f6f72; --line:#e5e5e7; --accent:#3d5268; --on-accent:#fff; --success:#219653; --date:#178b40; --date-past:#737373; --date-tomorrow:#b7791f; --date-future:#45474b; --danger:#d92d20; --overlay:rgba(20,20,20,.5); --selected:#edf2f7; --control:#f7f7f8; --control-strong:#ececef; --control-disabled:#efefec; --control-disabled-text:#555; --toggle-border:#aaa; --toast-action:#9fc4ff; --shadow-control:0 2px 9px -4px rgb(20 24 32 / 22%); --shadow-sheet:0 6px 22px -6px rgb(20 24 32 / 24%); --shadow-raised:0 9px 26px -6px rgb(20 24 32 / 30%); --shadow-drag-filter:0 6px 10px rgb(20 24 32 / 22%); --ease-swipe:cubic-bezier(.22,1,.36,1); --ease-complete:var(--ease-swipe); --radius:22px; --task-card-min-height:60px; }
 
 :root[data-theme="dark"] { color-scheme:dark; --bg:#1c1b1b; --surface:#272729; --text:#eaeaec; --muted:#a5a5aa; --line:#3a3a3d; --accent:#8fa8c5; --on-accent:#17191c; --success:#45b875; --date:#65c487; --date-past:#a0a0a0; --date-tomorrow:#e0aa57; --date-future:#c0c1c4; --danger:#c73b35; --overlay:rgba(0,0,0,.68); --selected:#303b47; --control:#303033; --control-strong:#36363a; --control-disabled:#2d2d30; --control-disabled-text:#8e8e93; --toggle-border:#99999f; --toast-action:#a9c9f4; --shadow-control:0 2px 9px -4px rgb(0 0 0 / 40%); --shadow-sheet:0 6px 22px -6px rgb(0 0 0 / 44%); --shadow-raised:0 9px 26px -6px rgb(0 0 0 / 52%); --shadow-drag-filter:0 6px 10px rgb(0 0 0 / 38%); }
 
@@ -197,8 +197,32 @@ SOFTWARE.
   --op-radius-control:calc(2 * var(--op-radius-small));
   --op-radius-panel:1rem;
   --op-stroke:2px;
+/* Open Props ease-3 and ease-out-3 are shared across appearance modes. */
+:root {
   --op-feedback:cubic-bezier(.25,0,.3,1);
   --op-reveal:cubic-bezier(0,0,.3,1);
+  --ease-reorder:cubic-bezier(.2,.8,.2,1);
+  --ease-return:cubic-bezier(.18,1.12,.32,1);
+  --ease-delete:cubic-bezier(.45,0,1,1);
+  --ease-dismiss:cubic-bezier(.4,0,1,1);
+  --motion-press:120ms;
+  --motion-feedback:150ms;
+  --motion-selection:180ms;
+  --motion-menu:200ms;
+  --motion-dialog:220ms;
+  --motion-navigation:240ms;
+  --motion-reorder:240ms;
+  --motion-expand:260ms;
+  --motion-reflow:280ms;
+  --motion-return:300ms;
+  --motion-delete:320ms;
+  --motion-today:620ms;
+  --motion-toggle:320ms;
+  --motion-check:230ms;
+  --motion-check-delay:60ms;
+  --motion-complete:400ms;
+}
+
   --op-depth:12%;
   --shadow-control:0 1px 2px -1px rgb(0 0 0 / var(--op-depth));
   --shadow-sheet:0 3px 5px -2px rgb(0 0 0 / var(--op-depth)),0 7px 14px -5px rgb(0 0 0 / var(--op-depth));

@@ -295,7 +295,68 @@ function updateDesktopSaveState() {
   els.desktopSaveTask.disabled = editing ? !isDirty : !hasTitle;
 }
 
-let editorCloseTimer;
+const motionReduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+// Resolve on demand. Reorder loops reuse a snapshot until appearance changes.
+const reorderOptions = new Map();
+new MutationObserver(() => reorderOptions.clear()).observe(document.documentElement, { attributes: true });
+motionReduced.addEventListener("change", () => reorderOptions.clear());
+
+function motionTime(style, name) {
+  const match = style.getPropertyValue("--motion-" + name).trim().match(/^(\d*\.?\d+)(ms|s)$/);
+  const ms = match && Number(match[1]) * (match[2] === "s" ? 1000 : 1);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function motionOptions(name, curve = "ease-swipe") {
+  if (motionReduced.matches) return { duration: 0, easing: "linear" };
+  const reorder = curve === "ease-reorder";
+  if (reorder && reorderOptions.has(name)) return reorderOptions.get(name);
+  const style = getComputedStyle(document.documentElement);
+  const value = style.getPropertyValue("--" + curve).trim();
+  const easing = /^(linear|ease(-in|-out|-in-out)?|cubic-bezier\(.+\))$/.test(value)
+    && CSS.supports("animation-timing-function", value) ? value : "linear";
+  const options = { duration: motionTime(style, name), easing };
+  if (reorder) reorderOptions.set(name, options);
+  return options;
+}
+
+// Cancellation also ends a visual wait. The caller owns any committed action.
+function waitForMotion(animation) {
+  if (!animation || motionReduced.matches) return Promise.resolve();
+  const end = animation.effect?.getComputedTiming().endTime;
+  if (!end || !Number.isFinite(end)) return Promise.resolve();
+  return new Promise(resolve => {
+    const stop = () => { animation.cancel(); finish(); };
+    const finish = () => {
+      clearTimeout(timer);
+      motionReduced.removeEventListener("change", stop);
+      resolve();
+    };
+    const timer = setTimeout(stop, end * 2);
+    motionReduced.addEventListener("change", stop);
+    animation.finished.then(finish, finish);
+  });
+}
+
+function afterMotion(element, names, done) {
+  const effects = motionReduced.matches ? [] : (element?.getAnimations?.() || [])
+    .filter(effect => names.includes(effect.transitionProperty || effect.animationName));
+  if (!effects.length) done();
+  else Promise.all(effects.map(waitForMotion)).then(done);
+}
+
+// Opening a screen invalidates any pending hide and focus restoration.
+const closingScreens = new WeakMap();
+function afterScreenExit(screen, done) {
+  closingScreens.set(screen, done);
+  afterMotion(screen, ["opacity", "transform"], () => {
+    if (closingScreens.get(screen) !== done) return;
+    closingScreens.delete(screen);
+    done();
+  });
+}
+
 let taskEditorSession = 0;
 
 const editorSaveConfirm = document.querySelector("#editor-save-confirm");
@@ -314,8 +375,6 @@ function confirmEditorSave(question, save, discard, { saveLabel = "Зберег�
   syncProjectDialogViewport();
   editorSaveConfirm.showModal();
 }
-let menuCloseTimer;
-let settingsCloseTimer;
 let settingsOpenFrame;
 
 function applyTheme(theme, { manualTheme = theme, useSystemTheme = false } = {}) {
@@ -720,7 +779,7 @@ const menuAnchors = new WeakMap();
 
 function positionMenu(menu, anchor, bounds = null) {
   menuAnchors.set(menu, { anchor, bounds });
-  menu.classList.add("menu-measuring");
+  if (!menu.hasAttribute("data-menu-positioned")) menu.classList.add("menu-measuring");
   menu.dataset.menuPositioned = "";
   menu.style.removeProperty("--menu-x");
   menu.style.removeProperty("--menu-y");
@@ -1055,10 +1114,6 @@ function showMoveSectionOptions(container, listId, close) {
   picker.classList.add("move-section-picker");
   picker.scrollTop = 0;
   search.focus({ preventScroll: true });
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    picker.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }],
-      { duration: 220, easing: "cubic-bezier(.22,1,.36,1)" });
-  }
   return true;
 }
 
@@ -1120,7 +1175,7 @@ function openMainMenu({ fromHistory = false, slide = false } = {}) {
     renderListMenu();
   }
   diagnostics.start("navigation.main_menu");
-  clearTimeout(menuCloseTimer);
+  closingScreens.delete(els.mainMenu);
   els.mainMenu.classList.toggle("slide-open", slide);
   els.mainMenu.hidden = false;
   els.mainMenu.classList.add("is-open");
@@ -1137,17 +1192,17 @@ function closeMainMenu({ fromHistory = false } = {}) {
   els.mainMenuOpen.setAttribute("aria-expanded", "false");
   setActivePrimaryNav(els.mainMenuOpen.dataset.currentPrimaryNav || "inbox");
   document.body.classList.remove("main-menu-open");
-  menuCloseTimer = setTimeout(() => {
+  afterScreenExit(els.mainMenu, () => {
     els.mainMenu.hidden = true;
     hideNewListForm({ returnFocus: false });
     els.mainMenuOpen.focus();
-  }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+  });
   if (!mobileNavigationEnabled() && !fromHistory && history.state?.mainMenu) history.back();
 }
 
 function openSettings() {
   diagnostics.start("navigation.settings");
-  clearTimeout(settingsCloseTimer);
+  closingScreens.delete(els.settingsScreen);
   cancelAnimationFrame(settingsOpenFrame);
   els.settingsScreen.hidden = false;
   els.settingsScreen.classList.remove("is-open");
@@ -1170,11 +1225,11 @@ function closeSettings({ fromHistory = false } = {}) {
   els.settingsOpen.setAttribute("aria-expanded", "false");
   document.querySelector("#desktop-settings-open").setAttribute("aria-expanded", "false");
   document.body.classList.remove("settings-open");
-  settingsCloseTimer = setTimeout(() => {
+  afterScreenExit(els.settingsScreen, () => {
     els.settingsScreen.hidden = true;
     (matchMedia("(min-width: 760px)").matches && els.mainMenu.hidden
       ? document.querySelector("#desktop-settings-open") : els.settingsOpen).focus({ preventScroll: true });
-  }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+  });
   if (!mobileNavigationEnabled() && !fromHistory && history.state?.settings) history.back();
 }
 
@@ -1192,10 +1247,11 @@ function toast(message, options = {}) {
   void els.toast.offsetWidth;
   if (toastAction) {
     els.toast.classList.add("undoable");
-    els.toast.style.setProperty("--toast-duration", `${options.duration || 3000}ms`);
+    els.toast.style.setProperty("--toast-duration", `${duration}ms`);
+  const duration = options.duration ?? (toastAction ? 3000 : 1800);
   }
   els.toast.classList.add("show");
-  toastTimer = setTimeout(hideToast, options.duration || 1800);
+  toastTimer = setTimeout(hideToast, duration);
 }
 
 els.toastAction.addEventListener("click", async () => {
@@ -1286,8 +1342,17 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
   const selectionMode = selectedIds.size > 0 || groupSelection;
   const groupedToday = contextList?.kind === "today" && layout?.groups?.length > 0;
   const animateSelectionShift = selectionMode !== els.list.classList.contains("selection-mode")
-    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Rebuilt rows have no previous computed style. Only animate changed IDs.
+function selectionChanges(container, selector = ".swipe-row", key = "id") {
+  const previous = new Set([...container.querySelectorAll(selector + ".selected")].map(row => row.dataset[key]));
+  return (row, id, selected) => {
+    if (previous.has(id) !== selected) row.classList.add(selected ? "selection-enter" : "selection-leave");
+  };
+}
+
+    && !motionReduced.matches;
   const taskSection = animateSelectionShift ? els.list.closest(".task-section") : null;
+  const markSelection = selectionChanges(els.list);
   const previousSectionTop = taskSection?.getBoundingClientRect().top;
   taskSection?.getAnimations().forEach(animation => animation.cancel());
   els.shell.classList.toggle("selection-active", selectionMode);
@@ -1321,6 +1386,7 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
   }));
   if (groupedToday) {
     const groups = new Map(layout.groups.map(group => [group.id, group]));
+    markSelection(row, task.id, selected);
     const placedIds = new Set(layout.groups.flatMap(group => group.taskIds));
     for (const item of layout.items) if (item.type === "task") placedIds.add(item.id);
     const newlyVisible = active.filter(task => !placedIds.has(task.id)).map(task => rows.get(task.id));
@@ -1424,13 +1490,16 @@ function renderTasks(tasks, selectedIds = new Set(), taskLists = [], taskProject
     if (Math.abs(shift) > 1) taskSection.animate([
       { transform: `translateY(${shift}px)` },
       { transform: "translateY(0)" }
-    ], { duration: 280, easing: "cubic-bezier(.22,1,.36,1)" });
+    ], motionOptions("reflow", "ease-swipe"));
   }
 }
 
 function showTaskEditor() {
   taskEditorSession++;
-  clearTimeout(editorCloseTimer);
+  els.detailToggle.disabled = false;
+  els.detailToggle.classList.remove("completing");
+  els.detailToggle.closest(".task-title-row")?.classList.remove("completing");
+  closingScreens.delete(els.editor);
   els.shell.hidden = true;
   els.editor.hidden = false;
   els.editor.classList.remove("is-closing");
@@ -1470,11 +1539,11 @@ function hideTaskEditor() {
   document.body.classList.remove("task-editor-open");
   window.scrollTo(0, 0);
   els.editor.classList.add("is-closing");
-  clearTimeout(editorCloseTimer);
-  editorCloseTimer = setTimeout(() => {
+  closingScreens.delete(els.editor);
+  afterScreenExit(els.editor, () => {
     els.editor.hidden = true;
     els.editor.classList.remove("is-closing");
-  }, 180);
+  });
 }
 
 function resizeDescription() {

@@ -206,7 +206,7 @@ function installChecklistDrag(editor) {
     }
   }
   function animateSiblings(list, before) {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (motionReduced.matches) return;
     for (const item of list.children) {
       if (item === gesture.item) continue;
       const old = before.get(item);
@@ -214,7 +214,7 @@ function installChecklistDrag(editor) {
       const delta = old.top - item.getBoundingClientRect().top;
       if (Math.abs(delta) > 1) {
         item.getAnimations().forEach(animation => animation.cancel());
-        item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+        item.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("selection", "ease-reorder"));
       }
     }
   }
@@ -233,7 +233,7 @@ function installChecklistDrag(editor) {
   }
   function follow() {
     if (!gesture?.dragging) return;
-    const rate = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : .42;
+    const rate = motionReduced.matches ? 1 : .42;
     gesture.x += (gesture.targetX - gesture.x) * rate;
     gesture.y += (gesture.targetY - gesture.y) * rate;
     gesture.preview.style.transform = `translate3d(${gesture.x}px,${gesture.y}px,0)`;
@@ -286,18 +286,18 @@ function installChecklistDrag(editor) {
           const selection = window.getSelection();
           selection.removeAllRanges(); selection.addRange(range);
         }
-        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) for (const sibling of siblings) {
+        if (!motionReduced.matches) for (const sibling of siblings) {
           const delta = positions.get(sibling) - sibling.getBoundingClientRect().top;
-          if (Math.abs(delta) > 1) sibling.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+          if (Math.abs(delta) > 1) sibling.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("selection", "ease-reorder"));
         }
         editor.dispatchEvent(new Event("input", { bubbles: true }));
       } else {
         item.classList.add("checklist-settling");
         item.style.setProperty("--checklist-swipe-x", "0px");
-        setTimeout(() => {
+        afterMotion(item.firstElementChild || item, ["transform"], () => {
           item.classList.remove("checklist-swiping", "checklist-settling");
           item.style.removeProperty("--checklist-swipe-x");
-        }, 260);
+        });
       }
       return;
     }
@@ -318,15 +318,15 @@ function installChecklistDrag(editor) {
       finished.preview.remove();
       finished.item.classList.remove("checklist-drag-source");
     };
-    if (cancel || matchMedia("(prefers-reduced-motion: reduce)").matches) restore();
+    if (cancel || motionReduced.matches) restore();
     else {
       const rect = finished.item.getBoundingClientRect();
-      finished.preview.style.transition = "left 160ms ease, top 160ms ease, transform 160ms ease, opacity 160ms ease";
+      finished.preview.classList.add("returning");
       finished.preview.style.left = `${rect.left}px`;
       finished.preview.style.top = `${rect.top}px`;
       finished.preview.style.transform = "translate3d(0,0,0)";
       finished.preview.style.opacity = ".65";
-      setTimeout(restore, 170);
+      afterMotion(finished.preview, ["left", "top", "transform", "opacity"], restore);
     }
     if (finished.moved && !cancel) editor.dispatchEvent(new Event("input", { bubbles: true }));
   }
@@ -343,9 +343,9 @@ function installChecklistDrag(editor) {
     event.preventDefault();
     const previous = new Map([...list.children].map(row => [row, row.getBoundingClientRect().top]));
     if (event.key === "ArrowUp") neighbor.before(item); else neighbor.after(item);
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) for (const row of list.children) {
+    if (!motionReduced.matches) for (const row of list.children) {
       const delta = previous.get(row) - row.getBoundingClientRect().top;
-      if (Math.abs(delta) > 1) row.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], { duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" });
+      if (Math.abs(delta) > 1) row.animate([{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }], motionOptions("selection", "ease-reorder"));
     }
     handle.focus({ preventScroll: true });
     editor.dispatchEvent(new Event("input", { bubbles: true }));
@@ -354,6 +354,7 @@ function installChecklistDrag(editor) {
     if (event.button > 0 || event.target.closest('input[type="checkbox"]')) return;
     const handle = event.target.closest(".checklist-drag-handle");
     const item = event.target.closest(".rich-checklist > li");
+    if (item?.matches(".checklist-settling,.checklist-drag-source")) return;
     if (!item || !editor.contains(item)) return;
     if (gesture) finish(true);
     if (handle) {

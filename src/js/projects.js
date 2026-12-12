@@ -249,7 +249,7 @@ function overviewProjectPositions() {
 }
 
 function animateOverviewProjectToggle(previous) {
-  const options = { duration: 200, easing: "ease-out" };
+  const options = motionOptions("expand");
   for (const [key, { item, top }] of overviewProjectPositions()) {
     const old = previous.get(key);
     if (!old) {
@@ -268,7 +268,7 @@ async function changeOverviewSections(transform, animateToggle = false) {
   projectOverviewSectionsBusy = true;
   try {
     const updated = await settingsDb.changeProjectOverviewSections(sections => ({ sections: transform(sections) }));
-    const positions = animateToggle && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    const positions = animateToggle && !motionReduced.matches
       ? overviewProjectPositions() : null;
     projectOverviewSections = updated.sections;
     renderProjects();
@@ -394,10 +394,14 @@ function renderProjects() {
   desktopCount.textContent = String(active.length);
   desktopCount.setAttribute("aria-label", `Проєктів: ${active.length}`);
   const completed = projects.filter(project => project.status === "completed").sort((a, b) => String(b.completedAt || b.updatedAt).localeCompare(String(a.completedAt || a.updatedAt)));
+  const markCard = selectionChanges(projectEls.activeList, ".project-card", "projectId");
   projectEls.activeList.replaceChildren();
   projectEls.completedList.replaceChildren();
   renderOverviewProjectSections(active);
   completed.forEach(project => renderProjectCard(project, projectEls.completedList));
+  for (const card of projectEls.activeList.querySelectorAll(".project-card")) {
+    markCard(card, card.dataset.projectId, card.classList.contains("selected"));
+  }
   selectedProjectIds = new Set([...projectEls.activeList.querySelectorAll(".project-card.selected")].map(card => card.dataset.projectId));
   const selectionMode = selectedProjectIds.size > 0;
   syncCollapseAllButton(overviewCollapseAll, projectOverviewSections, "секції", selectionMode);
@@ -593,6 +597,7 @@ function renderOpenProject() {
   projectEls.convertTask.hidden = project.status === "completed";
   projectEls.mainComplete.textContent = projectEls.complete.lastElementChild.textContent;
   projectEls.mainCreateSection.hidden = project.status !== "active";
+  const markStep = selectionChanges(projectEls.taskList);
   projectEls.taskList.replaceChildren();
   const projectSections = project.projectSections || [];
   const validSectionIds = new Set(projectSections.map(section => section.id));
@@ -618,6 +623,9 @@ function renderOpenProject() {
   }
   if (completedCount) renderCompletedProjectTaskHeading(completedCount);
   completedSteps.forEach(task => renderProjectTask(task));
+  for (const row of projectEls.taskList.querySelectorAll(".swipe-row")) {
+    markStep(row, row.dataset.id, row.classList.contains("selected"));
+  }
   syncProjectTaskPreview();
   projectEls.taskList.classList.toggle("selection-mode", selectedHere.size > 0);
   projectEls.selectionToolbar.hidden = selectedHere.size === 0;
@@ -640,7 +648,10 @@ function renderOpenProject() {
   syncProjectSectionSelection();
 }
 
+let projectExit = 0;
 function openProject(projectId, { showOverdue = true } = {}) {
+  projectExit++;
+  projectEls.screen.classList.remove("is-closing");
   diagnostics.start("navigation.project", { project: projectId });
   const project = projects.find(item => item.id === projectId);
   if (!project) return;
@@ -1093,9 +1104,11 @@ async function closeProject({ animated = false } = {}) {
   if (!projectEls.editor.hidden) closeProjectEditor();
   if (projectEls.steps.classList.contains("is-expanded")) toggleProjectTasks();
   projectEls.steps.classList.remove("is-completed-expanded");
-  if (animated) {
+  const exit = ++projectExit;
+  if (animated && !motionReduced.matches) {
     projectEls.screen.classList.add("is-closing");
-    await new Promise(resolve => setTimeout(resolve, 230));
+    await new Promise(resolve => afterMotion(projectEls.screen, ["transform", "opacity"], resolve));
+    if (exit !== projectExit) return;
   }
   selectedTaskIds = new Set();
   activeProjectId = null;

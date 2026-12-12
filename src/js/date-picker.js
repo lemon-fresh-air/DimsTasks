@@ -97,6 +97,7 @@ window.visualViewport?.addEventListener("resize", syncTimeDialogViewport);
 window.visualViewport?.addEventListener("scroll", syncTimeDialogViewport);
 window.addEventListener("resize", syncTimeDialogViewport);
 
+let timeExit;
 function openTimeDialog() {
   if (!els.timeDialogBackdrop.hidden) return;
   const now = new Date();
@@ -116,12 +117,21 @@ function openTimeDialog() {
 }
 
 async function closeTimeDialog({ restoreFocus = true, animate = false } = {}) {
-  if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  timeExit?.cancel();
+  timeExit = null;
+  if (animate && !motionReduced.matches) {
+    const translate = getComputedStyle(els.timeDialog).translate;
+    for (const effect of els.timeDialog.getAnimations()) {
+      if (effect.animationName === "op-slide") effect.cancel();
+    }
     const closing = els.timeDialog.animate([
-      { opacity: 1, transform: "translateY(0) scale(1)" },
-      { opacity: 0, transform: "translateY(18px) scale(.97)" }
-    ], { duration: 200, easing: "cubic-bezier(.4,0,1,1)" });
-    await closing.finished.catch(() => {});
+      { opacity: 1, translate },
+      { opacity: 0, translate: "0 12px" }
+    ], motionOptions("menu", "ease-dismiss"));
+    timeExit = closing;
+    await waitForMotion(closing);
+    if (timeExit !== closing) return;
+    timeExit = null;
   }
   els.timeDialogBackdrop.hidden = true;
   document.body.classList.remove("time-dialog-open");
@@ -159,7 +169,7 @@ function shiftCalendarRange(direction) {
   calendarTransition = null;
   const grid = els.calendarGrid;
   const panel = grid.closest(".calendar-panel");
-  const animate = !matchMedia("(prefers-reduced-motion: reduce)").matches && !els.datePickerBackdrop.hidden;
+  const animate = !motionReduced.matches && !els.datePickerBackdrop.hidden;
   const previous = animate ? grid.cloneNode(true) : null;
   const oldHeight = grid.offsetHeight;
   if (calendarRangeMode === "month") {
@@ -182,7 +192,7 @@ function animateCalendarSlide(grid, previous, panel, direction, oldHeight, onFin
   previous.style.cssText = `position:absolute;top:${grid.offsetTop}px;left:${grid.offsetLeft}px;width:${grid.offsetWidth}px;height:${oldHeight}px;pointer-events:none;`;
   panel.append(previous);
   const distance = grid.offsetWidth * .28 * direction;
-  const options = { duration: 270, easing: "cubic-bezier(.22,1,.36,1)" };
+  const options = motionOptions("expand", "ease-swipe");
   const outgoing = previous.animate([
     { transform: "translateX(0)", opacity: 1 },
     { transform: `translateX(${-distance}px)`, opacity: 0 }
@@ -191,13 +201,16 @@ function animateCalendarSlide(grid, previous, panel, direction, oldHeight, onFin
     { transform: `translateX(${distance}px)`, opacity: 0 },
     { transform: "translateX(0)", opacity: 1 }
   ], options);
+  let cleaned = false;
   const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
     outgoing.cancel();
     incoming.cancel();
     previous.remove();
     onFinish();
   };
-  incoming.addEventListener("finish", cleanup, { once: true });
+  waitForMotion(incoming).then(cleanup);
   return cleanup;
 }
 

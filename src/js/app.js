@@ -28,7 +28,6 @@ let dayChangePending = false;
 let currentLocalMinute = localTimeValue();
 let overdueProcessing;
 let dateChangeTimer;
-let listEditorCloseTimer;
 let listEditorOpenFrame;
 let pendingBackup = null;
 let backupBusy = false;
@@ -293,28 +292,35 @@ function playCompletionSound() {
   }
 }
 
-function startCompletionFeedback(toggle) {
+async function startCompletionFeedback(toggle) {
   toggle?.classList.add("completing");
   const container = toggle?.closest(".task-card, .task-title-row");
   container?.classList.add("completing");
   container?.closest(".swipe-row")?.classList.add("completing");
-  if (toggle?.animate) {
-    toggle.animate([
+  playCompletionSound();
+  if (!container?.animate || !container.getClientRects().length || motionReduced.matches) return;
+  const effects = [];
+  try {
+    effects.push(toggle.animate([
       { transform: "scale(.72)" },
       { transform: "scale(1.14)", offset: .52 },
       { transform: "scale(1)" }
-    ], { duration: 320, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" });
-    toggle.querySelector("span")?.animate([
+    ], motionOptions("toggle", "ease-complete")));
+    effects.push(toggle.querySelector("span")?.animate([
       { opacity: 0, transform: "scale(.45) rotate(-18deg)" },
       { opacity: 1, transform: "scale(1) rotate(0)" }
-    ], { duration: 230, delay: 60, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" });
-    container?.animate([
+    ], { ...motionOptions("check", "ease-complete"), fill: "backwards",
+      delay: motionTime(getComputedStyle(document.documentElement), "check-delay") }));
+    const fade = container.animate([
       { opacity: 1, transform: "scale(1)" },
       { opacity: .72, transform: "scale(.994)", offset: .72 },
       { opacity: 0, transform: "scale(.98)" }
-    ], { duration: 400, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" });
+    ], { ...motionOptions("complete", "ease-complete"), fill: "forwards" });
+    await waitForMotion(fade);
+    return fade;
+  } finally {
+    for (const effect of effects) effect?.cancel();
   }
-  playCompletionSound();
 }
 
 function captureTaskPositions() {
@@ -326,6 +332,7 @@ function captureTaskPositions() {
 }
 
 function animateTaskReflow(previousPositions) {
+  if (motionReduced.matches) return;
   for (const row of els.list.querySelectorAll(".today-group, .swipe-row")) {
     const group = row.classList.contains("today-group") ? null : row.closest(".today-group");
     const key = group ? `task:${row.dataset.id}` : row.classList.contains("today-group")
@@ -338,21 +345,21 @@ function animateTaskReflow(previousPositions) {
     row.animate([
       { transform: `translateY(${distance}px)` },
       { transform: "translateY(0)" }
-    ], { duration: 280, easing: "cubic-bezier(.22,1,.36,1)", fill: "both" });
+    ], motionOptions("reflow"));
   }
 }
 
 async function animateBulkDateChange(selectedIds, previousPositions) {
   animateTaskReflow(previousPositions);
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (motionReduced.matches) return;
   const animations = [...els.list.children]
     .filter(row => selectedIds.has(row.dataset.id))
     .map(row => row.querySelector(".task-card")?.animate([
       { opacity: .72, transform: "scale(.985)" },
       { opacity: 1, transform: "scale(1)" }
-    ], { duration: 240, easing: "cubic-bezier(.22,1,.36,1)" }))
+    ], motionOptions("navigation", "ease-swipe")))
     .filter(Boolean);
-  await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
+  await Promise.all(animations.map(animation => waitForMotion(animation)));
 }
 
 async function refresh({ animateTaskReflow: shouldAnimateTaskReflow = false, diagnosticOp = null, diagnosticTask = null, deferUpcomingRender = false } = {}) {
@@ -419,7 +426,7 @@ async function changeTodayLayout(change) {
   const plan = next || flattenDayPlan(todayLayout, date);
   if (!ensureCurrentDay()) throw new Error("Дата змінилася під час дії");
   await diagnostics.bind(diagnosticOp, settingsDb.saveTodayLayout)(plan, date);
-  todayLayout = plan;
+  if (date === activePlanDate() && isDayList()) todayLayout = plan;
   return plan;
 }
 function flattenDayPlan(layout, date, omitted = new Set()) {
@@ -1172,7 +1179,7 @@ enableProjectCardReorder({
 function openListEditor() {
   const list = activeList();
   if (list?.kind !== "regular") return;
-  clearTimeout(listEditorCloseTimer);
+  closingScreens.delete(els.listEditor);
   cancelAnimationFrame(listEditorOpenFrame);
   els.listEditorName.value = displayListTitle(list);
   els.listEditorArchived.checked = isListArchived(list);
@@ -1200,10 +1207,10 @@ function closeListEditor({ fromHistory = false } = {}) {
   els.listEditor.classList.remove("is-open");
   els.listEditorOpen.setAttribute("aria-expanded", "false");
   document.body.classList.remove("list-editor-open");
-  listEditorCloseTimer = setTimeout(() => {
+  afterScreenExit(els.listEditor, () => {
     els.listEditor.hidden = true;
     if (!els.listEditorOpen.hidden) els.listEditorOpen.focus({ preventScroll: true });
-  }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+  });
   if (!mobileNavigationEnabled() && !fromHistory && history.state?.listEditor) history.back();
 }
 
@@ -1578,6 +1585,37 @@ async function applyTodayGroupColor(sourceId, color, keepId) {
   } catch (_error) { diagnostics.error(diagnosticOp, _error); toast("Не вдалося змінити групу"); }
 }
 
+async function animateGroup(wrapper, collapsed) {
+  const members = wrapper?.querySelector(".today-group-tasks");
+  if (!members || members.hidden === collapsed) return;
+  const heading = members.previousElementSibling;
+  if (motionReduced.matches || !members.animate) {
+    members.hidden = collapsed;
+    return;
+  }
+  // Measure both states using the active theme, including its collapsed gap.
+  const margin = () => getComputedStyle(heading).marginBottom;
+  const from = margin();
+  members.hidden = collapsed;
+  const to = margin();
+  members.hidden = false;
+  const height = members.getBoundingClientRect().height;
+  const options = motionOptions("expand");
+  const open = { height: height + "px", opacity: 1 };
+  const closed = { height: "0px", opacity: 0 };
+  members.style.overflow = "hidden";
+  const gap = heading.animate([{ marginBottom: from }, { marginBottom: to }], options);
+  const resize = members.animate(collapsed ? [open, closed] : [closed, open], options);
+  try {
+    await waitForMotion(resize);
+  } finally {
+    members.hidden = collapsed;
+    members.style.removeProperty("overflow");
+    gap.cancel();
+    resize.cancel();
+  }
+}
+
 async function selectTodayGroup(id) {
   const diagnosticOp = diagnostics.start("group.toggle", { group: id });
   const group = todayLayout?.groups.find(item => item.id === id);
@@ -1585,22 +1623,21 @@ async function selectTodayGroup(id) {
   if (selectedTaskIds.size) { toast("Групи виділяються окремо від завдань"); return false; }
   if (!group.collapsed) {
     const wrapper = [...els.list.children].find(item => item.dataset.groupId === id);
-    const members = wrapper?.querySelector(".today-group-tasks");
-    if (members && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const expandedHeight = wrapper.getBoundingClientRect().height;
-      members.hidden = true;
-      const collapsedHeight = wrapper.getBoundingClientRect().height;
-      members.hidden = false;
-      wrapper.style.overflow = "hidden";
-      const collapse = wrapper.animate([{ height: `${expandedHeight}px` }, { height: `${collapsedHeight}px` }],
-        { duration: 220, easing: "ease-in-out", fill: "forwards" });
-      const fade = members.animate([{ opacity: 1 }, { opacity: 0 }],
-        { duration: 180, easing: "ease-in", fill: "forwards" });
-      await Promise.all([collapse.finished.catch(() => {}), fade.finished.catch(() => {})]);
-      members.hidden = true;
+    const date = activePlanDate();
+    const toggle = wrapper?.querySelector(".today-group-toggle");
+    if (!toggle || toggle.disabled) return false;
+    toggle.disabled = true;
+    await animateGroup(wrapper, true);
+    if (!wrapper.isConnected || !isDayList() || date !== activePlanDate()) {
+      if (wrapper.isConnected) renderCurrentTasks();
+      return false;
     }
     try { await diagnostics.bind(diagnosticOp, changeTodayLayout)((layout, visible, date) => setTodayGroupCollapsed(layout, visible, date, id, true)); }
     catch (_error) { diagnostics.error(diagnosticOp, _error); renderCurrentTasks(); toast("Не вдалося згорнути групу"); return false; }
+    if (!wrapper.isConnected || !isDayList() || date !== activePlanDate()) {
+      if (wrapper.isConnected) renderCurrentTasks();
+      return false;
+    }
   }
   selectedTaskIds = new Set();
   const next = new Set(selectedTodayGroupIds);
@@ -1782,7 +1819,7 @@ async function updateSelectedTaskDates(dueDate, dueTime) {
 }
 
 async function animateSelectedTasksToList(selectedIds, previousPositions, diagnosticOp) {
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (!motionReduced.matches) {
     const animations = [...els.list.children]
       .filter(row => selectedIds.has(row.dataset.id))
       .map(row => {
@@ -1790,10 +1827,10 @@ async function animateSelectedTasksToList(selectedIds, previousPositions, diagno
         return row.querySelector(".task-card")?.animate([
           { opacity: 1, transform: "translateX(0) scale(1)" },
           { opacity: 0, transform: "translateX(36px) scale(.985)" }
-        ], { duration: 260, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" });
+        ], { ...motionOptions("expand"), fill: "forwards" });
       })
       .filter(Boolean);
-    await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
+    await Promise.all(animations.map(animation => waitForMotion(animation)));
   }
   const rendered = diagnostics.observe(diagnosticOp, renderCurrentTasks);
   animateTaskReflow(previousPositions);
@@ -2491,12 +2528,26 @@ function swipeTaskToday(id) {
   return setTaskToday(id, task.addedToTodayDate !== localDateValue(), { undoOnRemove: true });
 }
 
-async function completeTask(task, changes = {}, toggle, { fromSearch = false } = {}) {
+const completingTasks = new Set();
+async function completeTask(task, changes = {}, toggle, options = {}) {
+  if (!task || completingTasks.has(task.id)) return;
+  completingTasks.add(task.id);
+  try {
+    if (toggle) toggle.disabled = true;
+    const fade = await startCompletionFeedback(toggle);
+    try {
+      await commitTaskCompletion(task, changes, toggle, options);
+    } finally {
+      fade?.cancel();
+    }
+  } finally {
+    completingTasks.delete(task.id);
+  }
+}
+
+async function commitTaskCompletion(task, changes, toggle, { fromSearch = false }) {
   const diagnosticOp = diagnostics.start("task.complete", { task: task?.id, list: task?.listId });
   if (!task) return;
-  if (toggle) toggle.disabled = true;
-  startCompletionFeedback(toggle);
-  await new Promise(resolve => setTimeout(resolve, 400));
   const completedAt = new Date().toISOString();
   const completedTask = { ...task, ...changes, status: "completed", completedAt, updatedAt: completedAt };
   const groupDate = fromSearch || activeListId === TODAY_LIST_ID ? localDateValue() : null;
@@ -2769,7 +2820,7 @@ async function navigateWithShortcut(destination) {
   if (!els.editor.hidden) {
     await saveAndLeaveTaskEditor({ allowEmptyNew: true });
     if (!els.editor.classList.contains("is-closing")) return;
-    clearTimeout(editorCloseTimer);
+    closingScreens.delete(els.editor);
     els.editor.hidden = true;
     els.editor.classList.remove("is-closing");
   }
@@ -4167,8 +4218,8 @@ async function saveQuickTasks(titles, { closeAfterSave = false } = {}) {
   if (quickTaskTarget === target && continueInInbox) {
     if (activeListId === INBOX_LIST_ID && upcoming.screen.hidden) {
       openQuickTask(target);
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        els.quickTaskForm.animate({ opacity: [0.3, 1] }, { duration: 330, easing: "ease-out" });
+      if (!motionReduced.matches) {
+        els.quickTaskForm.animate({ opacity: [0.3, 1] }, motionOptions("dialog", "op-reveal"));
       }
     } else closeQuickTask();
   }
@@ -4224,22 +4275,12 @@ els.list.addEventListener("click", async event => {
     groupToggle.disabled = true;
     try {
       const collapsed = !group.collapsed;
+      const dateBeforeToggle = activePlanDate();
       await changeTodayLayout((layout, visible, date) =>
         setTodayGroupCollapsed(layout, visible, date, groupId, collapsed));
-       syncListCollapseAll();
-       const members = wrapper.querySelector(".today-group-tasks");
-       if (!matchMedia("(prefers-reduced-motion: reduce)").matches && members?.animate) {
-         if (!collapsed) members.hidden = false;
-         const height = members.scrollHeight;
-         members.style.overflow = "hidden";
-         const animation = members.animate([
-           { height: collapsed ? `${height}px` : "0px", opacity: collapsed ? 1 : 0 },
-           { height: collapsed ? "0px" : `${height}px`, opacity: collapsed ? 0 : 1 }
-         ], { duration: 260, easing: "cubic-bezier(.22,1,.36,1)" });
-         await animation.finished.catch(() => {});
-         members.style.removeProperty("overflow");
-       }
-       members.hidden = collapsed;
+      if (!wrapper.isConnected || dateBeforeToggle !== activePlanDate()) return;
+      syncListCollapseAll();
+      await animateGroup(wrapper, collapsed);
       groupToggle.setAttribute("aria-expanded", String(!collapsed));
       groupToggle.setAttribute("aria-label", `${collapsed ? "Розгорнути" : "Згорнути"} групу «${group.title || TODAY_GROUP_NAMES.get(group.color)}»`);
     } catch (_error) {
@@ -4276,7 +4317,9 @@ els.detailToggle.addEventListener("click", async () => {
   const task = tasks.find(item => item.id === els.editor.dataset.taskId);
   if (!task) return;
   const changes = openTaskTextEdits();
+  const session = taskEditorSession;
   await completeTask(task, changes, els.detailToggle);
+  if (session !== taskEditorSession) return;
   els.editor.dataset.taskId = "";
   hideTaskEditor();
 });
