@@ -185,6 +185,7 @@ const els = {
   systemThemeToggle: document.querySelector("#system-theme-toggle"),
   themeToggle: document.querySelector("#theme-toggle"),
   themeLabel: document.querySelector("#theme-label"),
+  searchActiveListsFirstToggle: document.querySelector("#search-active-lists-first-toggle"),
   inboxContinuousAddToggle: document.querySelector("#inbox-continuous-add-toggle"),
   returnOverdueToggle: document.querySelector("#return-overdue-toggle"),
   projectPreviewToggle: document.querySelector("#project-preview-toggle"),

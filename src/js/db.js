@@ -902,6 +902,11 @@ const settingsDb = {
     const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
     return settings?.returnOverdueToInbox === true;
   },
+  searchActiveListsFirst: async () => {
+    const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
+    return settings?.searchActiveListsFirst !== false;
+  },
+  setSearchActiveListsFirst: enabled => updateWorkflowSettings({ searchActiveListsFirst: enabled }),
   inboxContinuousAdd: async () => {
     const settings = await appDb.get("settings", WORKFLOW_SETTINGS_ID);
     return settings?.inboxContinuousAdd === true;

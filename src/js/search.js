@@ -41,7 +41,7 @@ function bestSearchWord(term, words) {
   return best;
 }
 
-function searchEntries(entries, query, { type = "all", includeCompleted = false } = {}) {
+function searchEntries(entries, query, { type = "all", includeCompleted = false, activeListsFirst = false } = {}) {
   const queryWords = searchWords(query).map(word => word.value);
   if (!queryWords.some(word => word.length >= 2)) return [];
   const terms = [...new Set(queryWords)];
@@ -68,8 +68,21 @@ function searchEntries(entries, query, { type = "all", includeCompleted = false 
     const fullTitle = entry.titleWords.map(word => word.value).join(" ") === phrase;
     results.push({ entry, titleMatches, descriptionMatches, score, approximate, fullTitle });
   }
-  return results.sort((a, b) => Number(b.fullTitle) - Number(a.fullTitle)
+  results.sort((a, b) => Number(b.fullTitle) - Number(a.fullTitle)
     || Number(a.approximate) - Number(b.approximate)
     || Number(!b.descriptionMatches.length) - Number(!a.descriptionMatches.length)
     || b.score - a.score || a.entry.title.localeCompare(b.entry.title, "uk-UA"));
+  if (!activeListsFirst) return results;
+
+  const active = [];
+  const archived = [];
+  for (const result of results) {
+    if (result.entry.type === "task") (result.entry.listArchived ? archived : active).push(result);
+  }
+  if (!active.length || !archived.length) return results;
+
+  // Reorder only task slots so list and project results keep their positions.
+  const orderedTasks = active.concat(archived);
+  let taskIndex = 0;
+  return results.map(result => result.entry.type === "task" ? orderedTasks[taskIndex++] : result);
 }

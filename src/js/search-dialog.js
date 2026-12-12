@@ -80,6 +80,7 @@ function globalSearchEntries() {
   const sources = [tasks, lists, projects, date, globalSearch.mode];
   if (globalSearch.prepared && sources.every((source, i) => source === globalSearch.sources[i])) return globalSearch.prepared;
   const listNames = new Map(lists.map(list => [list.id, list.title]));
+  const archivedListIds = new Set(lists.filter(isListArchived).map(list => list.id));
   const projectNames = new Map(projects.map(project => [project.id, project.title]));
   const activeProjectIds = new Set(projects.filter(project => project.status === "active").map(project => project.id));
   const quickToday = globalSearch.mode === "today";
@@ -100,6 +101,7 @@ function globalSearchEntries() {
     entries.push({
       id: task.id, title: task.title, type: "task", description: task.description || "",
       completed: task.status === "completed",
+      listArchived: archivedListIds.has(task.listId),
       manuallyToday: task.status === "active" && task.addedToTodayDate === date,
       dueToday: task.dueDate === date,
       projectId: task.projectId,
@@ -126,7 +128,8 @@ function updateGlobalSearch({ reset = false, invalidate = false, diagnosticOp = 
   const quick = globalSearch.mode !== "global";
   const ready = searchWords(query).some(word => word.value.length >= 2);
   const results = ready ? searchEntries(globalSearchEntries(), query, {
-    type: quick ? "task" : globalSearch.type, includeCompleted: !quick && globalSearch.completed.checked
+    type: quick ? "task" : globalSearch.type, includeCompleted: !quick && globalSearch.completed.checked,
+    activeListsFirst: searchActiveListsFirst
   }) : [];
   const expanded = new Set([...globalSearch.results.querySelectorAll(".global-search-preview[open]")]
     .map(preview => preview.parentElement.dataset.searchKey));

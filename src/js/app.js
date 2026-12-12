@@ -8,6 +8,7 @@ let returnOverdueToInbox = false;
 let projectPreview = false;
 let showCompletedProjects = false;
 let inboxContinuousAdd = false;
+let searchActiveListsFirst = true;
 let todayTaskCreationMode = "sun";
 let startScreen = "inbox";
 let manualTheme = "light";
@@ -449,6 +450,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   projectPreview = await settingsDb.projectPreview();
   showCompletedProjects = await settingsDb.showCompletedProjects();
   inboxContinuousAdd = await settingsDb.inboxContinuousAdd();
+  searchActiveListsFirst = await settingsDb.searchActiveListsFirst();
   todayTaskCreationMode = await settingsDb.todayTaskCreationMode();
   startScreen = await settingsDb.startScreen();
   calendarRangeMode = await settingsDb.calendarRange();
@@ -460,6 +462,7 @@ async function initializeApp({ openStartScreen = false } = {}) {
   els.projectPreviewToggle.checked = projectPreview;
   els.showCompletedProjectsToggle.checked = showCompletedProjects;
   els.inboxContinuousAddToggle.checked = inboxContinuousAdd;
+  els.searchActiveListsFirstToggle.checked = searchActiveListsFirst;
   els.todayTaskCreationSelect.value = todayTaskCreationMode;
   els.startScreenSelect.value = startScreen;
   els.calendarRangeSelect.value = calendarRangeMode;
@@ -3189,6 +3192,19 @@ els.returnOverdueToggle.addEventListener("change", async () => {
     els.returnOverdueToggle.checked = previous;
     toast("Не вдалося зберегти налаштування");
   }
+});
+els.searchActiveListsFirstToggle.addEventListener("change", async () => {
+  const toggle = els.searchActiveListsFirstToggle;
+  const diagnosticOp = diagnostics.start("settings.search_active_lists_first");
+  toggle.disabled = true;
+  try {
+    await diagnostics.bind(diagnosticOp, settingsDb.setSearchActiveListsFirst)(toggle.checked);
+    searchActiveListsFirst = toggle.checked;
+  } catch (error) {
+    diagnostics.error(diagnosticOp, error);
+    toggle.checked = searchActiveListsFirst;
+    toast("Не вдалося зберегти налаштування");
+  } finally { toggle.disabled = false; }
 });
 els.inboxContinuousAddToggle.addEventListener("change", async () => {
   const toggle = els.inboxContinuousAddToggle;
