@@ -1585,3 +1585,107 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 @media (min-width:760px) {
   #favorites { width:min(760px,calc(100% - 48px)); height:min(760px,calc(100dvh - 64px)); margin:auto; border:1px solid var(--line); border-radius:20px; }
 }
+
+/* Open Props keeps the active palette and all type settings. */
+:root[data-open-props] {
+  & :is(.swipe-row,.main-menu-item,.project-card,.completed-task-row,.global-search-result,.project-attach-row,.task-title-row) {
+    border-radius:var(--op-inset);
+  }
+  & .today-group {
+    padding:var(--op-tight);
+    border-radius:calc(var(--op-inset) + var(--op-tight));
+  }
+  & .today-group-heading { margin:0 var(--op-tight) var(--op-tight); }
+  & .today-group-heading:has(+ .today-group-tasks[hidden]) { margin-bottom:0; }
+  & .task-card { padding:var(--op-gap) var(--op-inset); gap:var(--op-gap); }
+  & .task-open { gap:var(--op-tight); }
+  & .toggle { justify-self:center; border-width:var(--op-stroke); border-radius:var(--op-radius-small); }
+  & :is(.main-menu-item,.project-card,.project-setting-row,.settings-row,.global-search-open,.project-attach-row) {
+    column-gap:var(--op-gap);
+    padding-inline:var(--op-inset);
+  }
+  & .settings-group > h3 { margin-bottom:var(--op-gap); padding-inline:var(--op-inset); }
+  & .settings-row { padding-block:var(--op-gap); }
+  & .settings-copy { min-width:0; overflow-wrap:anywhere; }
+  & :is(.primary-action,.toolbar-action,select,.list-dropdown-trigger,.list-editor-open,.day-switch,
+        .today-group-add,.project-selection-more-trigger,.global-search-quick-add,.desktop-save-task,
+        .date-picker-save,.quick-task-actions button,.time-dialog footer button,
+        input:is([type="text"],[type="search"],[type="url"],:not([type])),textarea,
+        #global-search-input,#global-search-clear,#global-search-return,#global-search-close,#project-create-existing-select) {
+    border-radius:var(--op-radius-control);
+  }
+  & .primary-action { padding-inline:var(--op-section); }
+  & :is(.quick-task-dialog,.project-settings-dialog) :is(input:not([type]),input[type="text"],textarea,select) {
+    box-sizing:border-box; min-width:0; max-width:100%; padding-inline:var(--op-inset);
+  }
+  & .global-search-field { padding-inline:var(--op-inset); }
+  & #global-search-input { padding-inline:var(--op-inset) 44px; }
+  & #global-search-clear { right:var(--op-inset); min-height:44px; }
+  & :is(.selection-actions,.project-selection-actions) { align-items:center; }
+  & .nav-item { row-gap:var(--op-tight); }
+  & :is(.fab,.project-add,.app-update) { box-shadow:var(--shadow-sheet); }
+  & :is(.list-dropdown-options,.task-actions-menu,.project-selection-more-menu,.upcoming-selection,
+        .fab-create-menu,.global-search-action-menu,#global-search-destination,#task-attach-project-options,
+        .project-copy-menu > div,.rich-link-preview) {
+    border-radius:var(--op-inset); box-shadow:var(--shadow-sheet);
+    &:is(.list-picker-sheet,.move-section-picker) { border-radius:var(--op-radius-panel) var(--op-radius-panel) 0 0; }
+  }
+  & :is(dialog:not(#global-search),#global-search.quick-search,.today-group-dialog,.time-dialog,
+        .project-complete-dialog,.project-delete-dialog,.quick-task-dialog,.description-save-confirm > section):not(.editor-modal-backdrop *) {
+    border-radius:var(--op-radius-panel); box-shadow:var(--shadow-raised);
+  }
+  & .toast { border-radius:var(--op-inset); }
+  & :is(.date-picker,.project-attach-dialog) {
+    border-radius:var(--op-radius-panel) var(--op-radius-panel) 0 0;
+    box-shadow:var(--shadow-raised);
+  }
+  & :is(.today-group-dialog,.project-complete-dialog,.project-delete-dialog) { padding:var(--op-panel); }
+  & .quick-task-dialog form { gap:var(--op-gap); }
+}
+@media (min-width:760px) {
+  :root[data-open-props] .date-picker { border-radius:var(--op-radius-panel); }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-open-props] {
+    & :is(.primary-action,.toolbar-action,.nav-item,.project-add,.toggle):enabled {
+      transition:scale 120ms var(--op-feedback);
+      &:active { scale:.97; }
+    }
+    & .fab:enabled {
+      transition:opacity 150ms var(--op-feedback),transform 150ms var(--op-feedback),scale 120ms var(--op-feedback);
+      &:active { scale:.97; }
+    }
+    & .swipe-row:not(.settling,.lifted) .task-card { transition:background-color 150ms var(--op-feedback); }
+    & :is(#selection-toolbar,#list-section-selection-toolbar,#projects-selection-toolbar,
+          #main-menu-selection-toolbar,#project-selection-toolbar,#project-section-selection-toolbar):not([hidden]) {
+      animation:op-fade 180ms var(--op-feedback);
+    }
+    & .toast { transition:opacity 200ms var(--op-reveal),translate 200ms var(--op-reveal); }
+    & .main-menu.slide-open { transition-timing-function:var(--op-reveal); }
+    /* End the hit area and release the top layer as soon as a menu closes. */
+    & :is(.list-dropdown-options,.task-actions-menu,.project-selection-more-menu,.upcoming-selection,
+          .fab-create-menu,#task-attach-project-options):not([hidden],.menu-measuring),
+    & :is(.global-search-action-menu,#global-search-destination,.rich-link-preview):popover-open,
+    & .project-copy-menu[open] > div {
+      transition:none;
+      animation:op-fade 200ms var(--op-reveal);
+    }
+    & :is(#task-list-options,#selected-list-options,#project-list-options,#upcoming-list-options)[hidden],
+    & #global-search-destination:not(:popover-open) { transition:none; }
+    & :is(.project-delete-dialog-backdrop,.project-complete-dialog-backdrop,.project-attach-backdrop,
+          .date-picker-backdrop,.time-dialog-backdrop,.description-save-confirm):not([hidden]) {
+      animation:op-fade 220ms var(--op-reveal);
+      & > [role="dialog"] { animation:op-slide 220ms var(--op-reveal); }
+    }
+    & :is(dialog:not(#global-search),#global-search.quick-search)[open] {
+      animation:op-fade 220ms var(--op-reveal);
+      &::backdrop { animation:op-fade 220ms var(--op-reveal); }
+    }
+    & :is(.today-group-dialog,.quick-task-dialog):not(.editor-modal-backdrop *,[hidden] *) {
+      animation:op-fade 220ms var(--op-reveal);
+    }
+  }
+}
+@keyframes op-fade { from { opacity:0; } }
+@keyframes op-slide { from { translate:0 12px; } }

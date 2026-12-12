@@ -303,11 +303,12 @@
           </label>
           <label class="settings-row settings-select-row" for="accent-palette-select">
             <span class="list-color-dot" aria-hidden="true"></span>
-            <span class="settings-copy"><strong>Кольорові акценти</strong><small>Для груп і списків</small></span>
-            <select id="accent-palette-select">
+            <span class="settings-copy"><strong id="appearance-style-label">Палітра й оформлення</strong><small id="appearance-style-help">Open Props змінює стиль і зберігає останню палітру.</small></span>
+            <select id="accent-palette-select" aria-labelledby="appearance-style-label" aria-describedby="appearance-style-help">
               <option value="classic">Класична</option>
               <option value="open-color">Open Color 6</option>
               <option value="tailwind">Tailwind</option>
+              <option value="open-props">Open Props</option>
             </select>
           </label>
           <fieldset id="interface-accent-options" class="settings-accent-field">
@@ -441,7 +442,7 @@
         </div>
       </section>
     </div>
-    <p class="settings-version"><span>Версія 0.42.3 · 12 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
+    <p class="settings-version"><span>Версія 0.42.4 · 12 грудня 2026</span><button id="check-app-update" type="button">Перевірити оновлення</button></p>
   </div>
 </section>
 <dialog id="clear-data-dialog" class="clear-data-dialog" aria-labelledby="clear-data-title">

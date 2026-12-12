@@ -104,10 +104,12 @@ DimsTasks зберігає доменні об'єкти в чотирьох ок
 Налаштування вигляду зберігаються записом зі стабільним id `appearance`:
 
 ```js
-{ id: "appearance", entityVersion, theme, useSystemTheme, accentPalette?, interfaceAccent?, createdAt, updatedAt }
+{ id: "appearance", entityVersion, theme, useSystemTheme, accentPalette?, openProps?, interfaceAccent?, createdAt, updatedAt }
 ```
 
 `theme`: `light | dark` — останній ручний вибір. `useSystemTheme` за замовчуванням `true`; коли він увімкнений, фактична тема береться з `prefers-color-scheme`, а ручний перемикач неактивний. Старі записи без поля також використовують системну тему. Store `settings` додано міграцією версії бази 2→3 без змін або видалення наявних записів.
+
+`openProps` вмикає оформлення Open Props лише за значення `true`. Воно зберігає поточну палітру. Вибір будь-якої палітри вимикає це оформлення.
 
 `accentPalette` приймає `classic` (типово, зокрема для старих записів), `open-color` або `tailwind`. Спільна палітра зіставляє стабільні ідентифікатори кольорів (початкові HEX груп та ідентифікатори Tailwind) з відтінками Open Color 6 і Tailwind. Ідентифікатори, яких немає в активній палітрі, відображаються у відтінках Tailwind. У Tailwind історичні `green` і `purple` відображаються як `emerald` і `violet`. Окремі зразки Tailwind зберігаються як `green-tw` і `purple-tw`. У коротких палітрах `green-tw` відображається як зелений відповідної палітри. Незалежне поле `interfaceAccent` містить ідентифікатор акценту інтерфейсу й типово має значення `default`. Групи зберігають свій ідентифікатор у `color`, а звичайні списки — у необов’язковому `customFields.accentColor`. Список без відомого кольору має сіру крапку. Масова зміна кольору оновлює лише `customFields.accentColor` і `updatedAt` у вибраних списках в одній транзакції. Зміна палітри змінює відображення, а резервна копія зберігає налаштування й атрибути у чинному форматі.
 

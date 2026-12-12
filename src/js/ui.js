@@ -507,8 +507,9 @@ function accentColor(id, ink = false) {
   return `var(--accent-color-${color.id.replace("#", "")}${suffix}, ${fallback})`;
 }
 
-function renderAccentPalette(palette) {
-  document.querySelector("#accent-palette-select").value = palette;
+function renderAccentPalette(palette, openProps = false) {
+  document.documentElement.toggleAttribute("data-open-props", openProps);
+  document.querySelector("#accent-palette-select").value = openProps ? "open-props" : palette;
   document.documentElement.dataset.groupPalette = palette;
   for (const { id } of ACCENT_COLORS) {
     const resolved = resolveAccentColorId(id, palette);

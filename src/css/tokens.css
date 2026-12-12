@@ -164,3 +164,44 @@
 :root[data-theme="dark"][data-accent="stone"], :root[data-theme="dark"] .interface-accent-swatch[data-accent="stone"] { --accent: #A6A09B; --on-accent: #17191C; }
 :root[data-theme="dark"][data-accent="taupe"], :root[data-theme="dark"] .interface-accent-swatch[data-accent="taupe"] { --accent: #ABA09C; --on-accent: #17191C; }
 :root[data-accent]:not([data-accent="default"]) { --selected:color-mix(in srgb,var(--accent) 15%,var(--surface)); }
+
+/*! Open Props — https://github.com/argyleink/open-props
+MIT License
+Copyright (c) 2021 Adam Argyle
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+:root[data-open-props] {
+  --op-tight:.25rem;
+  --op-gap:.5rem;
+  --op-inset:calc(var(--op-gap) + var(--op-tight));
+  --op-section:1rem;
+  --op-panel:1.25rem;
+  --op-radius-small:5px;
+  --op-radius-control:calc(2 * var(--op-radius-small));
+  --op-radius-panel:1rem;
+  --op-stroke:2px;
+  --op-feedback:cubic-bezier(.25,0,.3,1);
+  --op-reveal:cubic-bezier(0,0,.3,1);
+  --op-depth:12%;
+  --shadow-control:0 1px 2px -1px rgb(0 0 0 / var(--op-depth));
+  --shadow-sheet:0 3px 5px -2px rgb(0 0 0 / var(--op-depth)),0 7px 14px -5px rgb(0 0 0 / var(--op-depth));
+  --shadow-raised:var(--shadow-control),var(--shadow-sheet);
+}
+:root[data-open-props][data-theme="dark"] { --op-depth:32%; }

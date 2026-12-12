@@ -874,6 +874,7 @@ const settingsDb = {
     return {
       theme: settings?.theme === "dark" ? "dark" : "light",
       useSystemTheme: settings?.useSystemTheme !== false,
+      openProps: settings?.openProps === true,
       accentPalette: ["open-color", "tailwind"].includes(settings?.accentPalette) ? settings.accentPalette : "classic",
       interfaceAccent: settings?.interfaceAccent
     };
@@ -884,7 +885,9 @@ const settingsDb = {
   },
   setTheme: theme => updateAppearanceSettings({ theme: theme === "dark" ? "dark" : "light" }),
   setUseSystemTheme: useSystemTheme => updateAppearanceSettings({ useSystemTheme: useSystemTheme === true }),
-  setAccentPalette: accentPalette => updateAppearanceSettings({ accentPalette }),
+  setAccentPalette: value => updateAppearanceSettings(value === "open-props"
+    ? { openProps: true }
+    : { accentPalette: value, openProps: false }),
   setInterfaceAccent: interfaceAccent => updateAppearanceSettings({ interfaceAccent }),
   todayListId: async () => {
     const settings = await appDb.get("settings", TASK_DEFAULTS_SETTINGS_ID);

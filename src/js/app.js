@@ -136,7 +136,7 @@ async function loadAppearanceSettings() {
   const appearance = await settingsDb.appearance();
   manualTheme = appearance.theme;
   useSystemTheme = appearance.useSystemTheme;
-  renderAccentPalette(appearance.accentPalette);
+  renderAccentPalette(appearance.accentPalette, appearance.openProps);
   renderInterfaceAccent(appearance.interfaceAccent);
   renderAppearanceSettings();
 }
@@ -3142,9 +3142,11 @@ document.querySelector("#accent-palette-select").addEventListener("change", asyn
   select.disabled = true;
   try {
     await settingsDb.setAccentPalette(select.value);
-    renderAccentPalette(select.value);
+    const openProps = select.value === "open-props";
+    renderAccentPalette(openProps ? document.documentElement.dataset.groupPalette : select.value, openProps);
   } catch {
-    renderAccentPalette((await settingsDb.appearance()).accentPalette);
+    const appearance = await settingsDb.appearance();
+    renderAccentPalette(appearance.accentPalette, appearance.openProps);
     toast("Не вдалося зберегти палітру");
   } finally {
     select.disabled = false;
