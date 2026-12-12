@@ -839,8 +839,7 @@ function renderListSelectOptions(select, records) {
 function syncConversionMenu(kind, available) {
   const trigger = document.getElementById(`${kind}-conversion-more`);
   trigger.hidden = !available;
-  trigger.setAttribute("aria-expanded", "false");
-  document.getElementById(`${kind}-conversion-menu`).hidden = true;
+  if (!available) closeConversionMenu(trigger);
 }
 
 function closeConversionMenu(trigger, returnFocus = false) {
@@ -871,11 +870,18 @@ for (const trigger of document.querySelectorAll("[data-conversion-more]")) {
     if (listConversionBusy) return;
     const fromSection = event.currentTarget.dataset.convertPlacement === "section";
     const selectedIds = fromSection ? selectedListSectionIds : selectedListIds;
-    if (selectedIds.size !== 1) return;
+    if (selectedIds.size !== 1) {
+      if (fromSection) toast("Виділіть одну секцію, щоб перетворити її на список");
+      return;
+    }
     const [id] = selectedIds;
     const request = fromSection ? { listId: activeListId, sectionId: id } : { listId: id };
     try {
       const data = await appDb.exportAll();
+      if (fromSection && isListArchived(data.lists.find(list => list.id === request.listId))) {
+        toast("Щоб перетворити секцію, спочатку поверніть її список з архіву");
+        return;
+      }
       const source = validateListConversion(data.lists, data.sections, request);
       if (fromSection) {
         confirmListConversion(request, `Перетворити секцію «${source.title}» на список?`, data);
@@ -1005,8 +1011,6 @@ function syncListSectionSelection() {
   for (const id of selectedListSectionIds) if (!valid.has(id)) selectedListSectionIds.delete(id);
   const selected = selectedListSectionIds.size > 0;
   syncConversionMenu("section", selected);
-  document.querySelector('#section-conversion-menu [data-convert-placement="section"]').disabled =
-    selectedListSectionIds.size !== 1 || isListArchived(activeList());
   document.querySelector("#list-section-selection-toolbar").hidden = !selected;
   document.querySelector("#list-section-selection-count").textContent = `Секцій: ${selectedListSectionIds.size}`;
   document.querySelector("#list-section-rename").disabled = selectedListSectionIds.size !== 1 || projectSectionBusy;

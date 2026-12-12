@@ -14,6 +14,7 @@ const { openTestApp } = require("./e2e-helper");
         createSection({ id: "moving", listId: "source", title: "Черга", description: "Опис черги",
           customFields: { accentColor: "green", sample: { value: 1 } } }),
         createSection({ id: "empty", listId: "source", title: "Порожня", position: 1 }),
+        createSection({ id: "archived-section", listId: "archive", title: "В архіві" }),
         createSection({ id: "existing", listId: "target", title: "Наявна", position: 5 }),
         createSection({ id: "duplicate", listId: "target", title: "Черга", position: 6 })
       ];
@@ -34,20 +35,38 @@ const { openTestApp } = require("./e2e-helper");
       await sectionDb.applyChanges({ sections: sectionRecords, tasks: taskRecords });
       await projectDb.put(project);
       await initializeApp();
-      openList("source");
     });
 
     const snapshot = () => page.evaluate(() => appDb.exportAll());
     const confirm = page.locator("#editor-save-confirm");
     const picker = page.locator("#list-conversion-picker");
     const choose = page.locator("#list-conversion-destination");
+    const more = kind => page.locator(`#${kind}-conversion-more`);
+    const conversionAction = kind => page.locator(`[data-convert-placement="${kind}"]`);
+    const sectionHeader = id => page.locator(`#task-list [data-section-id="${id}"] .list-section-toggle`);
+    const listRow = id => page.locator(`#main-menu-lists [data-list-id="${id}"]`);
     const convert = async kind => {
-      await page.click(`#${kind}-conversion-more`);
-      await page.locator(`[data-convert-placement="${kind}"]`).click();
+      await more(kind).click();
+      await conversionAction(kind).click();
     };
+    const holdToSelect = async (row, selected) => {
+      await row.scrollIntoViewIfNeeded();
+      const box = await row.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      try { await selected.waitFor(); }
+      finally { await page.mouse.up(); }
+      await selected.waitFor();
+    };
+    const selectSection = id => holdToSelect(sectionHeader(id), sectionHeader(id).and(page.locator('[aria-pressed="true"]')));
     const selectListInMenu = async id => {
       await page.click("#main-menu-open");
-      await page.evaluate(id => selectList(id), id);
+      await holdToSelect(listRow(id), listRow(id).and(page.locator('[aria-selected="true"]')));
+    };
+    const openListInMenu = async id => {
+      await page.click("#main-menu-open");
+      if (id === "archive") await page.locator("#main-menu-lists .list-archive-trigger").click();
+      await listRow(id).click();
     };
     const source = await snapshot();
     await selectListInMenu("source");
@@ -55,22 +74,48 @@ const { openTestApp } = require("./e2e-helper");
     await page.getByText("Список із власними секціями перетворити неможливо", { exact: true }).waitFor();
     assert.deepEqual(await snapshot(), source);
     await page.click("#main-menu-selection-close");
-    await page.evaluate(() => { openList("source"); selectListSection("moving", true); selectListSection("empty"); });
-    await page.click("#section-conversion-more");
-    assert.equal(await page.locator('[data-convert-placement="section"]').isDisabled(), true);
-    await page.keyboard.press("Escape");
-    await page.evaluate(() => selectListSection("moving", true));
-    await convert("section");
+    await listRow("source").click();
+    await more("section").waitFor({ state: "hidden" });
+    await selectSection("moving");
+
+    await more("section").click();
+    assert.equal(await conversionAction("section").isEnabled(), true);
+    await page.evaluate(() => renderCurrentTasks());
+    await conversionAction("section").click();
+    await confirm.getByRole("heading", { name: /Перетворити секцію «Черга» на список/ }).waitFor();
     await confirm.getByRole("button", { name: "Скасувати" }).click();
     assert.deepEqual(await snapshot(), source);
 
+    await sectionHeader("empty").click();
+    await page.getByText("Секцій: 2", { exact: true }).waitFor();
+    await convert("section");
+    await page.getByText("Виділіть одну секцію, щоб перетворити її на список", { exact: true }).waitFor();
+    assert.deepEqual(await snapshot(), source);
+    await page.click("#list-section-selection-close");
+    await more("section").waitFor({ state: "hidden" });
+    await openListInMenu("archive");
+    await selectSection("archived-section");
+    await convert("section");
+    await page.getByText("Щоб перетворити секцію, спочатку поверніть її список з архіву", { exact: true }).waitFor();
+    assert.deepEqual(await snapshot(), source);
+
+    await openListInMenu("source");
+    await selectSection("moving");
     await convert("section");
     await confirm.getByRole("button", { name: "Перетворити", exact: true }).click();
     await page.waitForFunction(() => activeList()?.title === "Черга");
     const newListId = await page.evaluate(() => activeListId);
     assert.deepEqual(await page.locator("#task-list > [data-id]").evaluateAll(rows => rows.map(row => row.dataset.id)),
       ["z-first", "a-last"]);
+    await more("section").waitFor({ state: "hidden" });
+    const beforeReload = await snapshot();
+    await page.reload();
+    await page.waitForFunction(id => lists.some(list => list.id === id), newListId);
+    await openListInMenu(newListId);
+    assert.deepEqual(await page.locator("#task-list > [data-id]").evaluateAll(rows => rows.map(row => row.dataset.id)),
+      ["z-first", "a-last"]);
     const lifted = await snapshot();
+    assert.deepEqual(lifted, beforeReload);
     assert.ok(!lifted.sections.some(section => section.id === "moving"));
     const liftedList = lifted.lists.find(list => list.id === newListId);
     assert.equal(liftedList.position, 4);
@@ -157,7 +202,8 @@ const { openTestApp } = require("./e2e-helper");
     assert.equal(saved.tasks.find(task => task.id === "snapshot").savedSteps[0].sectionId, sectionId);
     assert.equal(saved.settings.find(setting => setting.id === "task-defaults").todayListId, "target");
 
-    await page.evaluate(() => { openList("source"); selectListSection("empty", true); });
+    await openListInMenu("source");
+    await selectSection("empty");
     await convert("section");
     await confirm.getByRole("button", { name: "Перетворити", exact: true }).click();
     await page.waitForFunction(() => activeList()?.title === "Порожня");
@@ -194,10 +240,8 @@ const { openTestApp } = require("./e2e-helper");
       }, { taskId, listId: request.listId });
       const openConfirmation = async () => {
         if (fromSection) {
-          await page.evaluate(({ listId, sectionId }) => {
-            openList(listId);
-            selectListSection(sectionId, true);
-          }, request);
+          await openListInMenu(request.listId);
+          await selectSection(request.sectionId);
         } else {
           await page.evaluate(() => { if (!els.mainMenu.hidden) closeMainMenu(); });
           await selectListInMenu(request.listId);
