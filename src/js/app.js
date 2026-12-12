@@ -136,7 +136,7 @@ async function loadAppearanceSettings() {
   const appearance = await settingsDb.appearance();
   manualTheme = appearance.theme;
   useSystemTheme = appearance.useSystemTheme;
-  renderAccentPalette(appearance.accentPalette, appearance.openProps);
+  renderOpenProps(appearance.accentPalette);
   renderInterfaceAccent(appearance.interfaceAccent);
   renderAppearanceSettings();
 }
@@ -1521,7 +1521,7 @@ function openTodayGroupRecolorDialog() {
   if (!source) return;
   els.todayGroupRecolorOptions.replaceChildren(...todayGroupPickerColors().map(([color, name]) => {
     const button = todayGroupColorOption(color, name);
-    if (color === resolveAccentColorId(source.color, document.documentElement.dataset.groupPalette)) button.disabled = true;
+    if (color === resolveAccentColorId(source.color, "tailwind")) button.disabled = true;
     return button;
   }));
   els.todayGroupRecolorBackdrop.hidden = false;
@@ -3135,22 +3135,6 @@ enableListReordering({
   onSelectOnly: selectList,
   getSelectedIds: () => new Set(selectedListIds)
 });
-document.querySelector("#accent-palette-select").addEventListener("change", async event => {
-  const select = event.currentTarget;
-  select.disabled = true;
-  try {
-    await settingsDb.setAccentPalette(select.value);
-    const openProps = select.value === "open-props";
-    renderAccentPalette(openProps ? document.documentElement.dataset.groupPalette : select.value, openProps);
-  } catch {
-    const appearance = await settingsDb.appearance();
-    renderAccentPalette(appearance.accentPalette, appearance.openProps);
-    toast("Не вдалося зберегти палітру");
-  } finally {
-    select.disabled = false;
-  }
-});
-
 document.querySelector("#interface-accent-options").addEventListener("change", async event => {
   const options = event.currentTarget;
   const previous = document.documentElement.dataset.accent;

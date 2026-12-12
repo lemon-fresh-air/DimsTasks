@@ -2,7 +2,6 @@ const assert = require("node:assert/strict");
 const { openTestApp } = require("./e2e-helper");
 
 const colors = ["red", "#2D9E6B", "#D4A017", "#E05A3A", "#E05E87", "purple-tw", "lime", "#3A7BD5", "sand"];
-const sandFill = "rgb(134, 124, 101)";
 
 (async () => {
   const { browser, page, errors } = await openTestApp();
@@ -12,7 +11,7 @@ const sandFill = "rgb(134, 124, 101)";
   const gray = page.locator('.today-group[data-group-id="gray"]');
   const border = group => group.evaluate(element => getComputedStyle(element).borderLeftColor);
   const plan = () => page.evaluate(() => appDb.get("settings", dayPlanId(activePlanDate())));
-  const assertSand = async picker => {
+  const assertSand = async (picker, sandFill) => {
     const swatches = picker.locator(".today-group-swatch");
     assert.deepEqual(await swatches.evaluateAll(dots => dots.map(dot => dot.parentElement.dataset.color)), colors);
     assert.equal(await swatches.last().evaluate(dot => getComputedStyle(dot).backgroundColor), sandFill);
@@ -27,24 +26,17 @@ const sandFill = "rgb(134, 124, 101)";
       }
       await refresh();
     });
-    await page.click("#main-menu-open");
-    await page.click("#settings-open");
-    await page.selectOption("#accent-palette-select", "open-props");
-    await page.locator("html[data-open-props]").waitFor({ state: "attached" });
-    await page.click("#settings-close");
-    await page.click("#main-menu-close");
-
     for (const [index, theme] of ["light", "dark"].entries()) {
       await page.emulateMedia({ colorScheme: theme });
       await page.locator(`html[data-theme="${theme}"]`).waitFor({ state: "attached" });
       await page.click(index ? "#day-switch" : "#nav-today");
       await page.locator(`.swipe-row[data-id="new${index}"]`).waitFor();
+      const sandFill = index ? "rgb(174, 165, 140)" : "rgb(134, 124, 101)";
       const grayFill = await border(gray);
-      assert.notEqual(grayFill, sandFill);
-      if (!index) assert.equal(grayFill, "rgb(134, 142, 150)");
+      assert.equal(grayFill, index ? "rgb(206, 212, 218)" : "rgb(134, 142, 150)");
       await page.evaluate(id => selectTask(id), "new" + index);
       await page.click("#group-selected");
-      await assertSand(assignment);
+      await assertSand(assignment, sandFill);
       const initial = await plan();
       await page.click("#today-group-cancel");
       assert.deepEqual(await plan(), initial);
@@ -57,7 +49,7 @@ const sandFill = "rgb(134, 124, 101)";
       assert.equal(await border(group), sandFill);
       await page.evaluate(id => selectTodayGroup(id), id);
       await page.click("#recolor-selected-group");
-      await assertSand(recoloring);
+      await assertSand(recoloring, sandFill);
       await recoloring.locator('[data-color="#3A7BD5"]').click();
       await page.waitForFunction(id => todayLayout.groups.find(group => group.id === id)?.color === "#3A7BD5", id);
       await page.evaluate(id => selectTodayGroup(id), id);

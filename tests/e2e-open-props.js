@@ -13,25 +13,8 @@ function durationInMilliseconds(duration) {
   const settings = async () => {
     await page.click("#main-menu-open");
     await page.click("#settings-open");
-    await select.waitFor();
+    await page.locator("#settings-screen.is-open").waitFor();
   };
-  const choose = async value => {
-    await select.selectOption(value);
-    await page.waitForFunction(value => {
-      const el = document.querySelector("#accent-palette-select");
-      return !el.disabled && el.value === value &&
-        document.documentElement.hasAttribute("data-open-props") === (value === "open-props");
-    }, value);
-  };
-  const sample = () => select.evaluate(el => {
-    const css = getComputedStyle(el);
-    return {
-      identity: [css.color, css.backgroundColor, css.font, css.getPropertyValue("--accent"),
-        document.documentElement.dataset.theme,
-        document.documentElement.dataset.groupPalette, document.documentElement.dataset.accent],
-      radius: css.borderRadius, padding: css.padding, depth: css.getPropertyValue("--op-depth")
-    };
-  });
   const search = page.locator("#global-search");
   const openSearch = async () => {
     await page.click("#settings-close");
@@ -50,32 +33,11 @@ function durationInMilliseconds(duration) {
   });
   try {
     await settings();
-    assert.equal(await select.inputValue(), "classic");
-    assert.equal(await select.locator("option").count(), 4);
-    for (const palette of ["classic", "open-color", "tailwind"]) {
-      await choose(palette);
-      const before = await sample();
-      await choose("open-props");
-      const after = await sample();
-      assert.deepEqual(after.identity, before.identity);
-      assert.notEqual(after.radius, before.radius);
-      assert.ok(after.depth && !before.depth);
-      assert.equal(await select.evaluate(el => el.closest("label").scrollWidth <= el.closest("label").clientWidth), true);
-      await choose(palette);
-      assert.deepEqual(await sample(), before);
-    }
+    assert.equal(await select.count(), 0);
+    assert.equal(await page.locator("html[data-open-props]").count(), 1);
     await openSearch();
-    const searchBefore = await searchStyles();
-    await page.keyboard.press("Escape");
-    await search.waitFor({ state: "hidden" });
-    await page.click("#settings-open");
-    await choose("open-props");
-    await openSearch();
-    const searchAfter = await searchStyles();
-    assert.deepEqual(searchAfter.panel, searchBefore.panel);
-    assert.deepEqual(searchAfter.identity, searchBefore.identity);
-    assert.equal(searchAfter.radius, "10px");
-    assert.notEqual(searchAfter.radius, searchBefore.radius);
+    const { radius } = await searchStyles();
+    assert.equal(radius, "10px");
     const input = search.locator("#global-search-input");
     const clear = search.locator("#global-search-clear");
     await input.fill("Довгий пошуковий запит ".repeat(8).trim());
@@ -89,24 +51,22 @@ function durationInMilliseconds(duration) {
     assert.ok(await input.evaluate(element => element === document.activeElement));
     await page.keyboard.press("Escape");
     await search.waitFor({ state: "hidden" });
-    await page.click("#settings-open");
-    await choose("tailwind");
-    await openSearch();
-    assert.deepEqual(await searchStyles(), searchBefore);
-    await page.keyboard.press("Escape");
-    await search.waitFor({ state: "hidden" });
-    await page.click("#settings-open");
-    await choose("open-props");
+    await page.evaluate(() => updateAppearanceSettings({ accentPalette: "tailwind", openProps: false }));
+    const theme = () => page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return ["--bg", "--text"].map(token => style.getPropertyValue(token).trim());
+    });
+    assert.deepEqual(await theme(), ["#f6f5f3", "#111111"]);
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await page.waitForSelector('html[data-theme="dark"]');
-    assert.equal((await sample()).depth.trim(), "32%");
+    assert.deepEqual(await theme(), ["#1c1b1b", "#eaeaec"]);
     const durations = await page.locator(".toast").evaluate(element => getComputedStyle(element).transitionDuration);
     assert.ok(durations.split(",").every(duration => durationInMilliseconds(duration) <= 0.010001), durations);
     await page.reload();
     await page.waitForSelector("html[data-open-props]");
-    const saved = await page.evaluate(() => settingsDb.appearance());
-    assert.equal(saved.openProps, true);
-    assert.equal(saved.accentPalette, "tailwind");
+    await page.waitForSelector("html[data-appearance-ready]");
+    assert.deepEqual(await theme(), ["#1C1917", "#EDEDEC"]);
+    assert.equal(await page.evaluate(async () => (await appDb.get("settings", "appearance")).openProps), false);
     for (let i = 0; i < 9; i++) {
       await page.click("#add-task-btn");
       await page.fill("#quick-task-title", i ? "Завдання " + i : "ДовгаНазва".repeat(10));
@@ -119,11 +79,7 @@ function durationInMilliseconds(duration) {
       [...document.querySelectorAll(".task-card")].every(card => card.scrollWidth <= card.clientWidth &&
         card.querySelector(".toggle").getBoundingClientRect().right <= card.querySelector(".task-open").getBoundingClientRect().left)));
     await settings();
-    assert.equal(await select.inputValue(), "open-props");
-    await choose("classic");
-    await page.reload();
-    await page.waitForSelector("html[data-appearance-ready]");
-    assert.equal(await page.locator("html[data-open-props]").count(), 0);
+    assert.equal(await select.count(), 0);
     assert.deepEqual(errors, []);
     console.log("Open Props OK");
   } finally {

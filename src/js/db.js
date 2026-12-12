@@ -413,7 +413,9 @@ const listDb = {
   setAccentColor: (ids, color) => readwriteSnapshot(["lists"], (data, stores) => {
     const selected = data.lists.filter(list => ids.has(list.id) && list.kind === "regular");
     if (!selected.length || selected.length !== ids.size) throw new Error("Вибрані списки змінилися. Виберіть їх знову");
-    if (color !== "" && !TODAY_GROUP_COLORS.includes(color)) throw new Error("Виберіть колір із палітри");
+    if (color !== "" && !OPEN_PROPS_LIST_COLORS.has(color) && !TODAY_GROUP_COLORS.includes(color)) {
+      throw new Error("Виберіть колір із палітри");
+    }
     const updatedAt = nowIso();
     return selected.map(list => {
       const customFields = { ...list.customFields };
@@ -874,7 +876,6 @@ const settingsDb = {
     return {
       theme: settings?.theme === "dark" ? "dark" : "light",
       useSystemTheme: settings?.useSystemTheme !== false,
-      openProps: settings?.openProps === true,
       accentPalette: ["open-color", "tailwind"].includes(settings?.accentPalette) ? settings.accentPalette : "classic",
       interfaceAccent: settings?.interfaceAccent
     };
@@ -885,9 +886,6 @@ const settingsDb = {
   },
   setTheme: theme => updateAppearanceSettings({ theme: theme === "dark" ? "dark" : "light" }),
   setUseSystemTheme: useSystemTheme => updateAppearanceSettings({ useSystemTheme: useSystemTheme === true }),
-  setAccentPalette: value => updateAppearanceSettings(value === "open-props"
-    ? { openProps: true }
-    : { accentPalette: value, openProps: false }),
   setInterfaceAccent: interfaceAccent => updateAppearanceSettings({ interfaceAccent }),
   todayListId: async () => {
     const settings = await appDb.get("settings", TASK_DEFAULTS_SETTINGS_ID);

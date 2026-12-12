@@ -528,6 +528,23 @@ function resolveAccentColorId(id, palette) {
 }
 
 const SAND_COLOR_ID = "sand";
+const OPEN_PROPS_LIST_COLORS = new Map([
+  ["red", { label: "Червоний", fill: "#fa5252", hue: "red" }],
+  ["#E05A3A", { label: "Помаранчевий", fill: "#fd7e14", hue: "orange" }],
+  ["#D4A017", { label: "Жовтий", fill: "#fab005", hue: "yellow" }],
+  ["brown", { label: "Коричневий", fill: "#a87c56", hue: "brown" }],
+  [SAND_COLOR_ID, { label: "Піщаний", fill: "#867c65", hue: "sand" }],
+  ["lime", { label: "Салатовий", fill: "#82c91e", hue: "lime" }],
+  ["#2D9E6B", { label: "Зелений", fill: "#40c057", hue: "green" }],
+  ["teal", { label: "Бірюзовий", fill: "#12b886", hue: "teal" }],
+  ["cyan", { label: "Блакитний", fill: "#15aabf", hue: "cyan" }],
+  ["indigo", { label: "Індиго", fill: "#4c6ef5", hue: "indigo" }],
+  ["#9B59B6", { label: "Фіолетовий", fill: "#7950f2", hue: "violet" }],
+  ["purple-tw", { label: "Пурпурний", fill: "#be4bdb", hue: "purple" }],
+  ["#E05E87", { label: "Рожевий", fill: "#e64980", hue: "pink" }],
+  ["stone", { label: "Кам’яний", fill: "#979b9d", hue: "stone" }]
+]);
+
 const TODAY_GROUP_COLORS = [
   SAND_COLOR_ID,
   ...ACCENT_COLORS.map(color => color.id),

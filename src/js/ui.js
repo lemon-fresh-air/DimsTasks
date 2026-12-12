@@ -507,23 +507,6 @@ function accentColor(id, ink = false) {
   return `var(--accent-color-${color.id.replace("#", "")}${suffix}, ${fallback})`;
 }
 
-const OPEN_PROPS_LIST_COLORS = new Map([
-  ["red", { label: "Червоний", fill: "#fa5252", hue: "red" }],
-  ["#E05A3A", { label: "Помаранчевий", fill: "#fd7e14", hue: "orange" }],
-  ["#D4A017", { label: "Жовтий", fill: "#fab005", hue: "yellow" }],
-  ["brown", { label: "Коричневий", fill: "#a87c56", hue: "brown" }],
-  [SAND_COLOR_ID, { label: "Піщаний", fill: "#867c65", hue: "sand" }],
-  ["lime", { label: "Салатовий", fill: "#82c91e", hue: "lime" }],
-  ["#2D9E6B", { label: "Зелений", fill: "#40c057", hue: "green" }],
-  ["teal", { label: "Бірюзовий", fill: "#12b886", hue: "teal" }],
-  ["cyan", { label: "Блакитний", fill: "#15aabf", hue: "cyan" }],
-  ["indigo", { label: "Індиго", fill: "#4c6ef5", hue: "indigo" }],
-  ["#9B59B6", { label: "Фіолетовий", fill: "#7950f2", hue: "violet" }],
-  ["purple-tw", { label: "Пурпурний", fill: "#be4bdb", hue: "purple" }],
-  ["#E05E87", { label: "Рожевий", fill: "#e64980", hue: "pink" }],
-  ["stone", { label: "Кам’яний", fill: "#979b9d", hue: "stone" }]
-]);
-
 function listColor(id) {
   const resolved = resolveAccentColorId(id, "open-color");
   const color = OPEN_PROPS_LIST_COLORS.get(resolved);
@@ -532,13 +515,12 @@ function listColor(id) {
   return `var(--open-props-list-${resolved.replace("#", "")}, ${fallback})`;
 }
 
-function renderAccentPalette(palette, openProps = false) {
-  document.documentElement.toggleAttribute("data-open-props", openProps);
-  document.querySelector("#accent-palette-select").value = openProps ? "open-props" : palette;
+function renderOpenProps(palette) {
+  document.documentElement.setAttribute("data-open-props", "");
   document.documentElement.dataset.groupPalette = palette;
   for (const [id, { fill, hue }] of OPEN_PROPS_LIST_COLORS) {
     const token = `--open-props-list-${id.replace("#", "")}`;
-    document.documentElement.style.setProperty(token, openProps ? `var(--${hue}-4, ${fill})` : "");
+    document.documentElement.style.setProperty(token, `var(--${hue}-4, ${fill})`);
   }
   for (const { id } of ACCENT_COLORS) {
     const resolved = resolveAccentColorId(id, palette);
@@ -576,17 +558,11 @@ function todayGroupColor(id, ink = false) {
 }
 
 function todayGroupPickerColors() {
-  if (document.documentElement.hasAttribute("data-open-props")) {
-    const colors = ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue"].map(hue => {
-      const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
-      return [id, label];
-    });
-    return [...colors, [SAND_COLOR_ID, OPEN_PROPS_LIST_COLORS.get(SAND_COLOR_ID).label]];
-  }
-  const tailwind = document.documentElement.dataset.groupPalette === "tailwind";
-  return activeAccentColors().map(color => [
-    color.id, tailwind ? color.tailwindLabel || color.label : TODAY_GROUP_NAMES.get(color.id)
-  ]);
+  const colors = ["red", "emerald", "yellow", "orange", "pink", "purple", "lime", "blue"].map(hue => {
+    const { id, label } = ACCENT_COLORS.find(color => color.tailwind === hue);
+    return [id, label];
+  });
+  return [...colors, [SAND_COLOR_ID, OPEN_PROPS_LIST_COLORS.get(SAND_COLOR_ID).label]];
 }
 
 function createColorOption(name, id, label, selected, dot) {
@@ -625,35 +601,21 @@ function setListGlyph(icon, list, systemClass = "inbox-icon") {
 }
 
 function renderListColorOptions(picker, currentColor, { listSettings = false } = {}) {
-  const palette = document.documentElement.dataset.groupPalette;
-  const tailwind = palette === "tailwind";
-  const hueOrder = [
-    "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal",
-    "cyan", "sky", "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
-    "slate", "stone", "taupe"
-  ];
-  const colors = activeAccentColors().sort((a, b) => hueOrder.indexOf(a.tailwind) - hueOrder.indexOf(b.tailwind));
-  const expanded = listSettings && document.documentElement.hasAttribute("data-open-props");
-  let selected = listSettings ? resolveAccentColorId(currentColor, palette) || "" : undefined;
+  let selected = listSettings ? resolveAccentColorId(currentColor, "open-color") || "" : undefined;
   const options = [{ id: "", label: "Без кольору" }];
-  if (expanded) {
-    selected = resolveAccentColorId(currentColor, "open-color") || "";
-    for (const [id, { label }] of OPEN_PROPS_LIST_COLORS) options.push({ id, label });
-    if (selected && !OPEN_PROPS_LIST_COLORS.has(selected)) {
-      const previous = ACCENT_COLORS.find(color => color.id === resolveAccentColorId(currentColor, "tailwind"));
-      const label = (tailwind && previous?.tailwindLabel) || previous?.label;
-      selected = currentColor;
-      options.push({ id: currentColor, label: label ? `Поточний колір: ${label}` : "Поточний колір" });
-    }
-  } else {
-    options.push(...colors);
+  for (const [id, { label }] of OPEN_PROPS_LIST_COLORS) options.push({ id, label });
+  if (selected && !OPEN_PROPS_LIST_COLORS.has(selected)) {
+    const previous = ACCENT_COLORS.find(color => color.id === resolveAccentColorId(currentColor, "tailwind"));
+    const label = previous?.label;
+    selected = currentColor;
+    options.push({ id: currentColor, label: label ? `Поточний колір: ${label}` : "Поточний колір" });
   }
   delete picker.dataset.pickedColor;
-  picker.replaceChildren(...options.map(({ id, label, tailwindLabel }) => {
+  picker.replaceChildren(...options.map(({ id, label }) => {
     const dot = document.createElement("span");
     dot.className = "list-color-dot";
-    if (id) dot.style.backgroundColor = expanded ? listColor(id) : accentColor(id);
-    const option = createColorOption("accentColor", id, tailwind && tailwindLabel ? tailwindLabel : label, selected, dot);
+    if (id) dot.style.backgroundColor = listColor(id);
+    const option = createColorOption("accentColor", id, label, selected, dot);
     const input = option.querySelector("input");
     const rememberChoice = () => { picker.dataset.pickedColor = id; };
     input.addEventListener("click", rememberChoice);

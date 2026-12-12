@@ -1,6 +1,12 @@
 const assert = require("node:assert/strict");
 const { openTestApp } = require("./e2e-helper");
 
+const darkPalette = [
+  null, "255, 135, 135", "255, 169, 77", "255, 212, 59", "197, 162, 133", "174, 165, 140",
+  "169, 227, 75", "105, 219, 124", "56, 217, 169", "59, 201, 219", "116, 143, 252",
+  "151, 117, 250", "218, 119, 242", "247, 131, 172", "209, 214, 216"
+];
+
 const palette = [
   ["", "Без кольору"],
   ["red", "Червоний", "250, 82, 82"],
@@ -24,7 +30,6 @@ const palette = [
   page.setDefaultTimeout(5000);
   const editor = page.locator("#list-editor");
   const picker = page.locator("#list-color-options");
-  const select = page.locator("#accent-palette-select");
   const menuItem = id => page.locator(`#main-menu [data-list-id="${id}"]`);
   const stored = id => page.evaluate(async id => (await listDb.all())
     .find(list => list.id === id).customFields.accentColor, id);
@@ -38,18 +43,6 @@ const palette = [
     await menuItem(id).click();
     await page.click("#list-editor-open");
     await picker.waitFor();
-  };
-  const choose = async value => {
-    await page.click("#main-menu-open");
-    await page.click("#settings-open");
-    await select.selectOption(value);
-    await page.waitForFunction(value => {
-      const select = document.querySelector("#accent-palette-select");
-      return !select.disabled && select.value === value &&
-        document.documentElement.hasAttribute("data-open-props") === (value === "open-props");
-    }, value);
-    await page.click("#settings-close");
-    await page.click("#main-menu-close");
   };
   const values = () => picker.locator("input").evaluateAll(inputs => inputs.map(input => input.value));
   const marker = async id => {
@@ -69,16 +62,6 @@ const palette = [
     });
     await page.reload();
     const oldMarker = await marker("old-list");
-    const standard = new Map();
-    for (const mode of ["classic", "open-color", "tailwind"]) {
-      await choose(mode);
-      await openEditor("brown-list");
-      standard.set(mode, await values());
-      assert.equal(standard.get(mode).length, mode === "tailwind" ? 21 : 8);
-      await save();
-    }
-    await choose("classic");
-    await choose("open-props");
     assert.equal(await page.evaluate(() => todayGroupPickerColors().length), 9);
     await openEditor("brown-list");
     assert.equal(await selected(), "");
@@ -93,15 +76,18 @@ const palette = [
           fits: width >= 44 && height >= 44 && left >= 0 && right <= innerWidth
         };
       }));
-      assert.deepEqual(actual, palette.map(([id, name, rgb]) => ({
-        id, name, fill: rgb ? `rgb(${rgb})` : "rgba(0, 0, 0, 0)", fits: true
-      })));
+      assert.deepEqual(actual, palette.map(([id, name, light], index) => {
+        const rgb = scheme === "dark" ? darkPalette[index] : light;
+        return { id, name, fill: rgb ? `rgb(${rgb})` : "rgba(0, 0, 0, 0)", fits: true };
+      }));
       for (const name of ["Жовтий", "Фіолетовий", "Кам’яний"]) {
         const radio = picker.getByRole("radio", { name, exact: true });
         await radio.check();
         assert.equal(await radio.evaluate(input => getComputedStyle(input.nextElementSibling).outlineWidth), "2px");
       }
     }
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.locator('html[data-theme="light"]').waitFor({ state: "attached" });
     await page.fill("#list-editor-name", "");
     await page.click("#list-editor-close");
     await page.locator("#list-editor-error").waitFor();
@@ -122,12 +108,6 @@ const palette = [
     await save();
     assert.equal(await stored("old-list"), "blue");
 
-    await choose("tailwind");
-    await openEditor("sand-list");
-    assert.deepEqual(await values(), standard.get("tailwind"));
-    await save();
-    assert.equal(await stored("sand-list"), "sand");
-    await choose("open-props");
     await page.reload();
     await openEditor("sand-list");
     assert.equal(await selected(), "sand");
