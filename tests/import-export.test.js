@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-const model = ["model.js", "reminder-model.js", "attention-model.js"]
+const model = ["model.js", "reminder-model.js", "recurrence.js", "attention-model.js"]
   .map(name => fs.readFileSync(path.join(__dirname, "..", "src", "js", name), "utf8")).join("\n");
 const importExport = fs.readFileSync(path.join(__dirname, "..", "src", "js", "import-export.js"), "utf8");
 const context = vm.createContext({
@@ -541,7 +541,7 @@ test("backup 31 round-trips valid project list sections and safely reads older p
   context.appDb.exportAll = async () => current;
   t.after(() => { delete context.appDb.exportAll; });
   const payload = JSON.parse(await (await prepareBackup()).blob.text());
-  assert.equal(payload.formatVersion, 38);
+  assert.equal(payload.formatVersion, 39);
   assert.equal(payload.data.projects[0].defaultListSectionId, "prep");
   const imported = await parseBackup(file(payload));
   assert.equal(imported.projects[0].defaultListSectionId, "prep");

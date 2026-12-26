@@ -171,6 +171,7 @@ async function saveQuickTasks(titles, { closeAfterSave = false, drafts = [] } = 
             task.dueDate = recognizedDate || quickTaskBaseDate || null;
             task.dueTime = task.dueDate ? drafts[index].time || quickTaskBaseTime || null : null;
           }
+          applyRecurringDraft(task, drafts[index]?.recurrence);
         }
         const [task] = block;
         diagnostics.capture("task.prepared", diagnosticOp, { task: task.id, list: task.listId, section: task.sectionId });

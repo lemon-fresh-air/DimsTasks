@@ -52,6 +52,7 @@ function renderEditorReminder() {
 }
 
 function loadEditorReminder(task) {
+  loadEditorRecurrence(task);
   editorReminder = { base: task?.reminder || null, phrase: null, due: task?.dueDate ? editorDue() : null };
   document.querySelector("#task-reminder-row").hidden = Boolean(task) && task.status !== "active";
   renderEditorReminder();

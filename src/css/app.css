@@ -2009,6 +2009,13 @@ body.project-editor-open .projects-overview { visibility:hidden; }
 .reminders-entry[hidden],.task-reminder-row[hidden],.today-reminders[hidden] { display:none; }
 .reminders-entry .selection-glyph,.main-menu-item > .selection-glyph { width:20px; height:20px; justify-self:center; }
 .meta-chip > .selection-glyph { width:20px; height:20px; flex:none; }
+.task-recurrence { margin:12px 0; }
+.task-recurrence summary { cursor:pointer; padding:8px 0; font-weight:600; }
+.task-recurrence label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0; }
+.task-recurrence :is(input, select) { max-width:100%; font:inherit; color:inherit; background:var(--surface); }
+.task-recurrence input[type=number] { width:5em; }
+#repeat-days:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; }
+.task-recurrence [hidden] { display:none; }
 .task-reminder-row { margin-top:10px; }
 #task-reminder { flex:0 1 auto; min-width:0; text-align:start; cursor:pointer; }
 .today-reminders { margin-top:6px; min-width:0; padding:8px 8px 8px 12px; border-radius:16px; background:color-mix(in srgb,var(--accent) 12%,var(--bg)); }
