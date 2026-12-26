@@ -16,7 +16,7 @@ function fixture() {
       { phrase: "робочі дзвінки", listId: "work", sectionId: "calls" }
     ]
   });
-  for (const file of ["reminder-model", "list-keywords", "title-date-field"]) {
+  for (const file of ["recurrence", "reminder-model", "list-keywords", "title-date-field"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/js/" + file + ".js"), "utf8"), context);
   }
   vm.runInContext("listKeywordSettings = { rules }", context);
@@ -120,6 +120,21 @@ test("field keeps date and placement overrides independent through editing and s
   assert.equal(draft().destination.sectionId, "calls");
   dismiss.click();
   assert.equal(draft().title, field.value);
+});
+
+test("recurrence keeps its end separate from the deadline, reminder and destination", () => {
+  const { field, recognition } = titleField();
+  field.value = "Полив офіс завтра щодня до 31 грудня, нагадай за годину до терміну";
+  const [draft] = recognition.prepare();
+  assert.equal(draft.title, "Полив");
+  assert.equal(draft.date, "2026-09-04");
+  assert.equal(draft.recurrence.until, "2026-12-31");
+  assert.equal(draft.reminder.offsetMinutes, 60);
+  assert.equal(draft.destination.listId, "work");
+  field.value = "Полив кожного понеділка";
+  assert.equal(recognition.prepare()[0].date, "2026-09-07");
+  field.value = "Полив у понеділок";
+  assert.equal(recognition.prepare()[0].recurrence, undefined);
 });
 
 test("a reminder phrase never becomes a deadline, even when its time has passed", () => {

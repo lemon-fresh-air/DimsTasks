@@ -887,6 +887,16 @@
       <input id="task-date" name="date" type="hidden">
       <input id="task-time" name="time" type="hidden">
     </div>
+    <details id="task-repeat" class="task-recurrence"><summary>Повторювати · <span id="repeat-label">Ніколи</span></summary>
+      <label>Рахувати <select id="repeat-mode"><option value="">Без повторення</option><option value="calendar">Від заданої дати</option><option value="completion">Від дати виконання</option></select></label>
+      <div id="repeat-options" hidden>
+        <label>Кожні <input id="repeat-interval" type="number" min="1" max="999" value="1"> <select id="repeat-unit" aria-label="Одиниця часу"><option value="day">дні</option><option value="week">тижні</option><option value="month">місяці</option></select></label>
+        <label>Початок розкладу <input type="date" id="repeat-anchor"></label><div id="repeat-days" aria-label="Дні тижня"></div>
+        <label>Завершення <select id="repeat-end"><option value="">Без кінця</option><option value="until">До дати включно</option><option value="remaining">Кількість виконань</option></select></label>
+        <input id="repeat-until" type="date" aria-label="Остання дата"><input id="repeat-remaining" type="number" min="1" value="3" aria-label="Залишилося виконань">
+        <label><input id="repeat-clock" type="checkbox"> Повторювати нагадування на конкретний час разом із терміном</label>
+        <p id="repeat-preview"></p><button id="repeat-skip" type="button">Пропустити цей раз</button>
+      </div></details>
     <div id="task-reminder-row" class="composer-actions task-reminder-row"><button id="task-reminder" class="meta-chip" type="button" aria-haspopup="dialog"><svg class="selection-glyph" viewBox="0 0 24 24" aria-hidden="true"><use href="#selection-icon-bell"/></svg><span id="task-reminder-label">Додати нагадування</span></button></div>
     <div class="task-attributes" aria-label="Атрибути завдання">
       <div id="task-project-row" class="project-attribute" hidden>
@@ -1187,6 +1197,7 @@
   <div id="reminder-due-content"><p id="reminder-due-time" class="reminder-hint"></p><ul id="reminder-due-card" class="reminder-list"></ul></div>
   <p id="reminder-snooze-label" class="reminder-hint">Нагадати ще раз через</p>
   <div class="reminder-choices" role="group" aria-labelledby="reminder-snooze-label"><button type="button" data-reminder-snooze="15">15 хв</button><button type="button" data-reminder-snooze="60">1 год</button><button type="button" data-reminder-snooze="240">4 год</button></div>
+  <button id="reminder-series-stop" class="secondary-action" type="button" hidden>Вимкнути нагадування для всієї серії</button>
   <button id="reminder-stop" class="secondary-action" type="button">Більше не нагадувати</button>
 </dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"><span class="toast-message"></span><button id="toast-action" class="toast-action" type="button">Відмінити</button><svg class="toast-timer" viewBox="0 0 28 28" aria-hidden="true"><circle class="toast-timer-track" cx="14" cy="14" r="11"></circle><circle class="toast-timer-progress" cx="14" cy="14" r="11"></circle></svg></div>

@@ -320,6 +320,8 @@ async function showNextReminder() {
       { ...motionOptions("motion-feedback"), fill: "forwards" }));
     if (reminderDayChanged()) { await hideDueReminder(); return; }
     dueReminder = task;
+    document.querySelector("#reminder-series-stop").hidden = !task.recurrence || !(task.reminder.kind === "before-due" || task.recurrence.repeatClock);
+    document.querySelector("#reminder-stop").textContent = task.recurrence ? "Вимкнути цього разу" : "Більше не нагадувати";
     const shown = { ...task, reminder: presentedReminder(task, Date.now(), reminderDefaultTime) };
     document.querySelector("#reminder-due-time").textContent = reminderMomentLabel(shown);
     document.querySelector("#reminder-due-card").replaceChildren(createReminderCard(shown));
@@ -392,6 +394,7 @@ async function completeDueReminder(toggle) {
 
 reminderDueDialog.addEventListener("cancel", event => { event.preventDefault(); void showNextReminder(); });
 document.querySelector("#reminder-due-close").addEventListener("click", showNextReminder);
+document.querySelector("#reminder-series-stop").addEventListener("click", () => changeDueReminder(task => ({ ...stoppedReminder(task.reminder), seriesStopped: true }), "Нагадування для серії вимкнено"));
 document.querySelector("#reminder-stop").addEventListener("click", () => changeDueReminder(task => stoppedReminder(task.reminder), "Більше не нагадуватимемо"));
 reminderDueDialog.addEventListener("click", event => {
   const minutes = Number(event.target.closest("[data-reminder-snooze]")?.dataset.reminderSnooze);

@@ -1236,6 +1236,7 @@ async function addProjectSteps(titles, { sectionId: projectSectionId = null, des
       }
       task.dueDate = dates[index] || null;
       task.dueTime = task.dueDate ? times[index] || null : null;
+      applyRecurringDraft(task, drafts[index]?.recurrence);
     });
     // Keep project order independent of list placement for mixed multiline input.
     const shifted = addFirst ? prependTaskBlock(records, block, inProject)

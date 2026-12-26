@@ -463,6 +463,7 @@ async function addTask({ deferUpcomingRender = false } = {}) {
           applyKeywordDraft(item, prepared[index], data);
           item.dueDate = prepared[index].date || date || null;
           item.dueTime = item.dueDate ? prepared[index].time || taskTitleBaseTime || null : null;
+          applyRecurringDraft(item, readManualRecurrence() || prepared[index].recurrence);
           item.reminder ??= editorReminder.base;
           if (item.reminder?.kind === "before-due" && !item.dueDate) item.reminder = null;
         });
@@ -598,12 +599,13 @@ async function reorderSelectedTasks({ beforeType = "task", beforeId, groupId = n
 function openTaskTextEdits(initial = JSON.parse(els.editor.dataset.initialState || "{}")) {
   const title = preparedTaskEditorTitle();
   if (title === null) return null;
-  const { description, dueDate, dueTime, reminder } = JSON.parse(editorState());
+  const { description, dueDate, dueTime, reminder, recurrence } = JSON.parse(editorState());
   return {
     ...(editorPlacementBeforeKeyword && currentEditorPlacement()),
     ...(title.trim() && title !== initial.title && { title: title.trim() }),
+    ...(JSON.stringify(recurrence) !== JSON.stringify(initial.recurrence) && { recurrence }),
     ...(description !== initial.description && { description: description.trim() }),
-    ...(dueDate !== initial.dueDate && { dueDate: dueDate || null }),
+    ...((dueDate !== initial.dueDate || recurrence && !dueDate) && { dueDate: dueDate || recurrence?.anchor || null }),
     ...((dueTime !== initial.dueTime || dueDate !== initial.dueDate) && { dueTime: dueDate && dueTime || null }),
     ...(!sameReminderSchedule(reminder, initial.reminder) && { reminder: reminder && createReminder(reminder) })
   };
@@ -926,7 +928,7 @@ async function completeTask(task, changes = {}, toggle, options = {}) {
   }
 }
 
-async function commitTaskCompletion(task, changes, toggle, { fromSearch = false }) {
+async function commitTaskCompletion(task, changes, toggle, { fromSearch = false, skip = false }) {
   const diagnosticOp = diagnostics.start("task.complete", { task: task?.id, list: task?.listId });
   if (!task) return;
   const completedAt = new Date().toISOString();
@@ -936,8 +938,22 @@ async function commitTaskCompletion(task, changes, toggle, { fromSearch = false 
   const previousGroupLayout = storedGroupLayout && isValidDayPlanShape(storedGroupLayout) ? storedGroupLayout : null;
   const groupSuccessor = previousGroupLayout
     ? carryTodayProjectGroup(previousGroupLayout, tasks, completedTask, groupDate, projects) : null;
+  const repeatRule = completedTask.recurrence;
+  let successor = null;
+  const saveOccurrence = (data, stores) => {
+    const latest = data.tasks.find(item => item.id === task.id);
+    if (latest?.status !== "active" || latest.updatedAt !== task.updatedAt) throw new Error("Завдання вже змінилося");
+    successor = recurringSuccessor(completedTask, localDateValue(), completedAt, data.tasks, skip);
+    if (successor) stores.tasks.add(successor);
+    if (skip) stores.tasks.delete(task.id);
+    else stores.tasks.put({ ...completedTask, recurrence: null });
+  };
   try {
-    if (groupSuccessor) {
+    if (repeatRule && groupSuccessor) {
+      await settingsDb.changeTodayLayoutAndTasks(previousGroupLayout, groupSuccessor, groupDate, [completedTask], [task], saveOccurrence);
+    } else if (repeatRule) {
+      await readwriteSnapshot(TASK_PLACEMENT_STORES, saveOccurrence);
+    } else if (groupSuccessor) {
       await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(previousGroupLayout, groupSuccessor, groupDate, [completedTask], [task]);
     } else await diagnostics.bind(diagnosticOp, taskDb.edit)(completedTask, task);
   } catch (error) {
@@ -948,11 +964,23 @@ async function commitTaskCompletion(task, changes, toggle, { fromSearch = false 
     return;
   }
   await refresh({ animateTaskReflow: Boolean(toggle?.closest(".swipe-row")), diagnosticOp, diagnosticTask: task.id });
-  toast("Виконано", {
+  toast(skip ? "Цей раз пропущено" : "Виконано", {
     duration: 3000,
     action: async () => {
       const restored = { ...completedTask, status: "active", completedAt: null, updatedAt: new Date().toISOString() };
-      if (groupSuccessor && groupDate === localDateValue()) {
+      if (repeatRule) {
+        const undoOccurrence = (data, stores) => {
+          if (successor && data.tasks.find(item => item.id === successor.id)?.updatedAt !== successor.updatedAt) throw new Error("Наступне завдання вже змінилося");
+          if (!skip && data.tasks.find(item => item.id === task.id)?.updatedAt !== completedAt) throw new Error("Завдання вже змінилося");
+          if (successor) stores.tasks.delete(successor.id);
+          stores.tasks.put(restored);
+        };
+        try {
+          if (groupSuccessor && groupDate === localDateValue()) {
+            await settingsDb.changeTodayLayoutAndTasks(groupSuccessor, previousGroupLayout, groupDate, [], [], undoOccurrence);
+          } else await readwriteSnapshot(TASK_PLACEMENT_STORES, undoOccurrence);
+        } catch { toast("Не вдалося скасувати: завдання вже змінилося"); return; }
+      } else if (groupSuccessor && groupDate === localDateValue()) {
         try {
           await diagnostics.bind(diagnosticOp, settingsDb.changeTodayLayoutAndTasks)(groupSuccessor, previousGroupLayout, groupDate, [restored], [completedTask]);
         } catch (error) {

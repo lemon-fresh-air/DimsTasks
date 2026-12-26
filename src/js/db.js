@@ -859,7 +859,7 @@ const settingsDb = {
       };
     };
   }),
-  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = [], originals = []) => {
+  changeTodayLayoutAndTasks: (expected, layout, date, taskChanges = [], originals = [], afterWrite = null) => {
     const removed = taskChanges.filter(change => change.remove).map(change => change.id);
     const edits = taskChanges.filter(change => !change.remove);
     const update = (stores, _tx, data) => {
@@ -877,9 +877,10 @@ const settingsDb = {
           groups: layout.groups, items: layout.items, createdAt: current?.createdAt || now, updatedAt: now });
       } else if (current) stores.settings.delete(key);
       if (edits.length) writeTaskEdits(data, stores.tasks, edits, originals);
+      afterWrite?.(data, stores);
     };
     return removed.length ? moveToTrash({ taskIds: removed, update })
-      : readwriteSnapshot(edits.length ? [...TASK_PLACEMENT_STORES, "settings"] : ["settings"],
+      : readwriteSnapshot(edits.length || afterWrite ? [...TASK_PLACEMENT_STORES, "settings"] : ["settings"],
         (data, stores, tx) => update(stores, tx, data));
   },
   saveTodayLayout: (layout, date) => transact("settings", "readwrite", (tx, stores) => {

@@ -285,7 +285,7 @@ function renderTaskTodayIndicator(element, task) {
 }
 
 function editorState() {
-  return JSON.stringify({ title: els.input.value, description: els.description.value, dueDate: els.date.value, dueTime: els.time.value, listId: els.taskListSelect.value, sectionId: els.taskSectionSelect.value, projectSectionId: els.taskProjectSectionSelect.value, reminder: editorReminderSchedule() });
+  return JSON.stringify({ title: els.input.value, description: els.description.value, dueDate: els.date.value, dueTime: els.time.value, listId: els.taskListSelect.value, sectionId: els.taskSectionSelect.value, projectSectionId: els.taskProjectSectionSelect.value, recurrence: readEditorRecurrence(), reminder: editorReminderSchedule() });
 }
 
 function rememberEditorState() {
