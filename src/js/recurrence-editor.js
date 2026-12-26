@@ -69,13 +69,16 @@ els.input.addEventListener("titlerecurrence", event => {
   recognizedRepeat = overriddenRepeatPhrase ? null : event.detail;
   renderRepeatControls(readEditorRecurrence());
 });
-repeatPanel.addEventListener("change", () => {
+repeatPanel.addEventListener("change", event => {
   const activeRepeatPhrase = recognizedRepeat;
+  const previousRule = readEditorRecurrence();
   const mode = repeatControl("mode").value;
   const anchor = repeatControl("anchor").value || els.date.value || localDateValue();
   const ending = repeatControl("end").value;
   manualRepeat = mode ? { mode, anchor, repeatClock: repeatControl("clock").checked, interval: Math.min(999, Math.max(1, Math.floor(Number(repeatControl("interval").value)) || 1)),
-    unit: repeatControl("unit").value, days: [...repeatControl("days").querySelectorAll(":checked")].map(box => Number(box.value)),
+    unit: repeatControl("unit").value,
+    ...(repeatControl("unit").value === "month" && previousRule?.monthDay && event.target !== repeatControl("anchor") && { monthDay: previousRule.monthDay }),
+    days: [...repeatControl("days").querySelectorAll(":checked")].map(box => Number(box.value)),
     until: ending === "until" ? repeatControl("until").value || anchor : null,
     remaining: ending === "remaining" ? Math.max(1, Math.floor(Number(repeatControl("remaining").value)) || 1) : null } : null;
   if (activeRepeatPhrase) overriddenRepeatPhrase = JSON.stringify(activeRepeatPhrase);

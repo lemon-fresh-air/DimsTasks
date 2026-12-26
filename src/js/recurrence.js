@@ -1,8 +1,8 @@
 // Calendar arithmetic uses UTC dates so daylight-saving transitions never change the interval.
-function recurrenceDate(anchor, unit, amount) {
+function recurrenceDate(anchor, unit, amount, monthDay = null) {
   const date = new Date(anchor + "T00:00:00Z");
   if (unit === "month") {
-    const day = date.getUTCDate();
+    const day = monthDay ?? date.getUTCDate();
     date.setUTCDate(1);
     date.setUTCMonth(date.getUTCMonth() + amount + 1, 0);
     date.setUTCDate(Math.min(day, date.getUTCDate()));
@@ -15,6 +15,7 @@ function validRecurrence(rule) {
   const validDate = value => typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) && recurrenceDate(value, "day", 0) === value;
   return ["calendar", "completion"].includes(rule.mode) && ["day", "week", "month"].includes(rule.unit)
     && Number.isInteger(rule.interval) && rule.interval >= 1 && rule.interval <= 999
+    && (rule.monthDay === undefined || Number.isInteger(rule.monthDay) && rule.monthDay >= 1 && rule.monthDay <= 31)
     && (rule.repeatClock === undefined || typeof rule.repeatClock === "boolean") && validDate(rule.anchor) && (rule.until === null || validDate(rule.until))
     && (rule.remaining === null || Number.isSafeInteger(rule.remaining) && rule.remaining > 0)
     && !(rule.until && rule.remaining) && Array.isArray(rule.days)
@@ -41,8 +42,9 @@ function nextRecurrenceDate(rule, due, today, skip = false) {
       ? (Number(after.slice(0, 4)) - Number(anchor.slice(0, 4))) * 12 + Number(after.slice(5, 7)) - Number(anchor.slice(5, 7))
       : (Date.parse(after) - Date.parse(anchor)) / (86400000 * (rule.unit === "week" ? 7 : 1));
     let step = Math.max(calendar ? 0 : 1, Math.floor(diff / rule.interval));
-    next = recurrenceDate(anchor, rule.unit, step * rule.interval);
-    if (next && next <= after) next = recurrenceDate(anchor, rule.unit, ++step * rule.interval);
+    const monthDay = calendar ? rule.monthDay : undefined;
+    next = recurrenceDate(anchor, rule.unit, step * rule.interval, monthDay);
+    if (next && next <= after) next = recurrenceDate(anchor, rule.unit, ++step * rule.interval, monthDay);
   }
   return next && (!rule.until || next <= rule.until) ? next : null;
 }
@@ -74,7 +76,7 @@ function parseRecurrencePhrase(line, referenceDate) {
   const pattern = new RegExp("(?<![\\p{L}\\p{N}])(?:повторювати\\s+)?(?:що(?<short>дня|денно|тижня|місяця|" + word + ")|кожн(?:ого|ої)\\s+(?<single>дня|тижня|місяця|" + word + ")|кожні?\\s+(?<amount>\\d{1,3})\\s+(?<units>дні(?:в)?|тижні(?:в)?|місяці(?:в)?))(?![\\p{L}\\p{N}])", "iu");
   const match = monthly || pattern.exec(line);
   if (!match) return null;
-  const token = (monthly ? "місяця" : match.groups.short || match.groups.single || match.groups.units).replace(/['ʼ]/g, "’");
+  const token = (monthly ? "місяця" : match.groups.short || match.groups.single || match.groups.units).toLowerCase().replace(/['ʼ]/g, "’");
   const weekday = weekdays.findIndex(prefix => token.startsWith(prefix));
   const unit = weekday >= 0 || token.startsWith("тиж") ? "week" : token.startsWith("міс") ? "month" : "day";
   const interval = Number(match.groups?.amount || 1);
@@ -100,6 +102,6 @@ function parseRecurrencePhrase(line, referenceDate) {
     anchor = recurrenceDate(requested, "day", 0) === requested ? requested : recurrenceDate(recurrenceDate(month, "month", 1), "day", -1);
   }
   return { start: match.index, end, text: line.slice(match.index, end),
-    recurrence: { unit, interval, anchor, mode: mode?.[1].includes("виконання") ? "completion" : "calendar",
-      remaining, until, days: weekday < 0 ? [] : [weekday] } };
+    recurrence: { unit, interval, anchor, mode: mode?.[1].toLowerCase().includes("виконання") ? "completion" : "calendar",
+      remaining, until, days: weekday < 0 ? [] : [weekday], ...(monthly && { monthDay: Number(monthly[1]) }) } };
 }
