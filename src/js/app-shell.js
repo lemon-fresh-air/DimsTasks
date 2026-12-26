@@ -62,7 +62,7 @@ function closeFabCreateMenu({ restoreFocus = false } = {}) {
   if (restoreFocus) els.add.focus();
 }
 function openFabCreateMenu() {
-  fabAddFromSearch.hidden = activeListId !== TODAY_LIST_ID && upcoming.screen.hidden;
+  fabAddFromSearch.hidden = !isDayList() && upcoming.screen.hidden;
   openPositionedMenu(fabCreateMenu, els.add);
   els.add.setAttribute("aria-expanded", "true");
   document.querySelector("#fab-create-checklist").focus();
@@ -102,7 +102,7 @@ els.add.addEventListener("click", () => {
 document.querySelector("#fab-create-checklist").addEventListener("click", () => { closeFabCreateMenu(); openQuickChecklist(); });
 fabAddFromSearch.addEventListener("click", () => {
   closeFabCreateMenu({ restoreFocus: true });
-  showGlobalSearch({ reset: true, mode: upcoming.screen.hidden ? "today" : "upcoming" });
+  showGlobalSearch({ reset: true, mode: !upcoming.screen.hidden ? "upcoming" : activeListId === TOMORROW_LIST_ID ? "tomorrow" : "today" });
   recordMobileNavigation();
 });
 document.querySelector("#fab-create-project").addEventListener("click", () => {

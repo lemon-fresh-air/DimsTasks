@@ -28,7 +28,7 @@ const searchOverlays = [els.toast, els.taskRestoreGroupBackdrop].map(element => 
 }));
 
 function isQuickSearch() {
-  return ["today", "upcoming"].includes(globalSearch.mode);
+  return ["today", "tomorrow", "upcoming"].includes(globalSearch.mode);
 }
 
 function openSearchDialogMode() {
@@ -87,7 +87,8 @@ function globalSearchEntries() {
   const archivedListIds = new Set(lists.filter(isListArchived).map(list => list.id));
   const projectNames = new Map(projects.map(project => [project.id, project.title]));
   const activeProjectIds = new Set(projects.filter(project => project.status === "active").map(project => project.id));
-  const quickToday = globalSearch.mode === "today";
+  const quickDay = ["today", "tomorrow"].includes(globalSearch.mode);
+  const planDate = globalSearch.mode === "tomorrow" ? globalSearch.targetDate : date;
   const entries = lists.map(list => ({ id: list.id, title: list.title, type: "list", description: "", meta: "Список" }));
   for (const [id, title] of [[TODAY_LIST_ID, "Сьогодні"], [TOMORROW_LIST_ID, "Завтра"]]) {
     if (!listNames.has(id)) entries.push({ id, title, type: "list", description: "", meta: "Список" });
@@ -98,7 +99,7 @@ function globalSearchEntries() {
   });
   for (const task of !isQuickSearch() ? tasks : visibleProjectTasks(tasks, projects)) {
     if (task.status === "archived") continue;
-    if (quickToday && (task.status !== "active" || isTaskInDayPlan(task, date, date))) continue;
+    if (quickDay && (task.status !== "active" || isTaskCompleted(task) || isTaskInDayPlan(task, planDate, date))) continue;
     if (globalSearch.mode === "upcoming" && (task.status !== "active" || isTaskCompleted(task))) continue;
     const projectName = projectNames.get(task.projectId);
     const listName = listNames.get(task.listId);
@@ -236,12 +237,12 @@ function showGlobalSearch({ reset = false, mode = "global" } = {}) {
   const diagnosticOp = diagnostics.start("search.open");
   if (globalSearch.dialog.open) return;
   globalSearch.mode = mode;
-  globalSearch.targetDate = mode === "upcoming" ? upcomingDate : null;
+  globalSearch.targetDate = mode === "upcoming" ? upcomingDate : mode === "tomorrow" ? nextLocalDate() : null;
   globalSearch.dialog.classList.toggle("quick-search", isQuickSearch());
   globalSearch.dialog.classList.toggle("duplicate-search", mode === "duplicates");
   duplicates.open.hidden = mode !== "global";
   duplicates.controls.hidden = mode !== "duplicates";
-  globalSearch.dialog.querySelector("h2").textContent = globalSearch.targetDate
+  globalSearch.dialog.querySelector("h2").textContent = mode === "tomorrow" ? "Додати до «Завтра»" : globalSearch.targetDate
     ? `Додати на ${readableDueDate(globalSearch.targetDate)}`
     : mode === "today" ? "Додати до «Сьогодні»" : mode === "duplicates" ? "Дублікати" : "Пошук";
   if (reset) {
@@ -326,7 +327,7 @@ for (const button of document.querySelectorAll("[data-open-search]")) button.add
 globalSearch.close.addEventListener("click", closeGlobalSearch);
 globalSearch.createTask.addEventListener("click", () => {
   updateGlobalSearch();
-  if (globalSearch.createTask.hidden || (globalSearch.mode === "today" && !ensureCurrentDay())) return;
+  if (globalSearch.createTask.hidden || (["today", "tomorrow"].includes(globalSearch.mode) && !ensureCurrentDay())) return;
   const title = globalSearch.input.value.trim();
   const target = { kind: globalSearch.mode, date: globalSearch.targetDate };
   closeGlobalSearch();
@@ -402,7 +403,7 @@ globalSearch.dialog.addEventListener("click", async event => {
   const row = event.target.closest("[data-search-key]");
   if (!row || globalSearch.busy) return;
   const button = event.target.closest("[data-search-action]")
-    || (globalSearch.mode === "today" ? row.querySelector(".global-search-open") : null);
+    || (["today", "tomorrow"].includes(globalSearch.mode) ? row.querySelector(".global-search-open") : null);
   if (!button) return;
   const [type, ...idParts] = row.dataset.searchKey.split(":");
   const id = idParts.join(":");
@@ -420,7 +421,19 @@ globalSearch.dialog.addEventListener("click", async event => {
   }
   globalSearch.busy = true;
   try {
-    if (button.dataset.searchAction === "add-upcoming") {
+    if (button.dataset.searchAction === "add-tomorrow") {
+      if (!ensureCurrentDay()) {
+        closeGlobalSearch();
+        els.dayChangeConfirm.focus({ preventScroll: true });
+        return;
+      }
+      const task = tasks.find(item => item.id === id && item.status === "active" && !isTaskCompleted(item));
+      const date = globalSearch.targetDate;
+      if (!task || !date || isTaskInDayPlan(task, date, localDateValue())) return;
+      await taskDb.edit({ ...task, dueDate: date, updatedAt: new Date().toISOString() }, task);
+      await refresh();
+      toast("Додано до «Завтра»");
+    } else if (button.dataset.searchAction === "add-upcoming") {
       const task = tasks.find(item => item.id === id && item.status === "active");
       const date = globalSearch.targetDate;
       if (!task || !date) return;
@@ -480,8 +493,8 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
   const row = document.createElement("li");
   row.className = "global-search-result";
   row.dataset.searchKey = `${entry.type}:${entry.id}`;
-  const quickToday = quickMode === "today";
-  const canOpen = !quickMode || quickToday;
+  const quickDay = ["today", "tomorrow"].includes(quickMode);
+  const canOpen = !quickMode || quickDay;
   const open = canOpen ? searchControl("open", "", entry.title) : document.createElement("div");
   open.className = "global-search-open";
   const title = document.createElement("strong");
@@ -499,8 +512,8 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
   open.append(title, meta);
   if (canOpen) open.setAttribute("aria-label", [entry.title, entry.meta, entry.manuallyToday ? "Додано до «Сьогодні»" : null].filter(Boolean).join(" · "));
   if (quickMode) {
-    const label = quickToday ? "Додати до «Сьогодні»" : "Додати на вибраний день";
-    const add = searchControl(quickToday ? "add-today" : "add-upcoming", quickToday ? "" : "+", `${label}: ${entry.title}`);
+    const label = quickMode === "today" ? "Додати до «Сьогодні»" : quickMode === "tomorrow" ? "Додати до «Завтра»" : "Додати на вибраний день";
+    const add = searchControl("add-" + quickMode, quickDay ? "" : "+", `${label}: ${entry.title}`);
     add.className = "global-search-quick-add";
     row.append(add);
   } else if (entry.type === "task" && !entry.completed) {
@@ -561,7 +574,7 @@ function renderSearchResult({ entry, titleMatches, descriptionMatches }, { quick
       if (end < entry.description.length) excerpt.append("…");
       open.append(excerpt);
     }
-    if (!quickToday) {
+    if (!quickDay) {
       const preview = document.createElement("details");
       preview.className = "global-search-preview";
       const summary = document.createElement("summary");
