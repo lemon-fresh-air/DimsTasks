@@ -60,7 +60,7 @@ function openQuickTask(target, title = "") {
   els.quickTaskForm.reset();
   els.quickTaskTitle.value = title;
   els.quickTaskTitle.rows = 1;
-  const fromDayPlan = target.kind === "today" || target.kind === "group";
+  const fromDayPlan = ["today", "tomorrow", "group"].includes(target.kind);
   quickTaskBaseDate = fromDayPlan ? (activeListId === TODAY_LIST_ID ? todayTaskDates(activePlanDate(), todayTaskCreationMode).dueDate || "" : activePlanDate()) : target.date || "";
   quickTaskBaseTime = "";
   quickTaskManualDate = false;
@@ -133,7 +133,7 @@ async function saveQuickTasks(titles, { closeAfterSave = false, drafts = [] } = 
   const diagnosticOp = diagnostics.start("task.quick_create");
   const target = quickTaskTarget;
   if (!target) return false;
-  if (target.kind === "today" && (!ensureCurrentDay() || activeListId !== TODAY_LIST_ID)) {
+  if (["today", "tomorrow"].includes(target.kind) && (!ensureCurrentDay() || activeListId !== (target.kind === "today" ? TODAY_LIST_ID : TOMORROW_LIST_ID))) {
     closeQuickTask();
     return;
   }
@@ -154,7 +154,7 @@ async function saveQuickTasks(titles, { closeAfterSave = false, drafts = [] } = 
     if (target.kind === "project-section") {
       await addProjectSteps(titles, { drafts, sectionId: target.sectionId, description: els.quickTaskDescription.value.trim(), dates: drafts.map(draft => draft.date || (quickTaskManualDate ? quickTaskBaseDate : null)), times: drafts.map(draft => draft.time || quickTaskBaseTime) });
     } else {
-      const fromDayPlan = target.kind === "today" || target.kind === "group";
+      const fromDayPlan = ["today", "tomorrow", "group"].includes(target.kind);
       const date = fromDayPlan ? activePlanDate() : target.date || null;
       const fields = { listId: fromDayPlan || target.kind === "upcoming" ? validTodayDefaultListId() : target.listId,
         sectionId: target.kind === "list-section" ? target.sectionId : null,
